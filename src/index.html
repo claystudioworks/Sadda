@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="SaddaDark">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>Sadda</title>
+  <meta name="theme-color" content="#111111" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- Content-Security-Policy is set by Tauri (src-tauri/tauri.conf.json). -->
+  <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+  <meta name="referrer" content="no-referrer" />
+  <link rel="icon" type="image/png" href="./assets/logo.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="module" src="./boot.ts"></script>
+</head>
+
+
+<body class="bg-base-100 text-base-content font-text h-screen overflow-hidden select-none">
+  <div id="root" class="h-full w-full"></div>
+  <script type="module" src="./main.tsx"></script>
+</body>
+
+</html>

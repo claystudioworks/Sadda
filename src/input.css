@@ -1,0 +1,1594 @@
+@import "tailwindcss";
+@import "@ariakit/tailwind";
+@source "../node_modules/@pikoloo/darwin-ui";
+@plugin "daisyui";
+
+/* WCAG 2.2 AA target-size-minimum is 24x24. Several icon controls render
+   below that (queue row buttons ~20px, search clear ~18px). A transparent
+   pseudo-element pad grows the hit area without moving or resizing anything
+   visible; -5px keeps neighbouring controls' pads from overlapping. */
+.hit-expand { position: relative; }
+.hit-expand::after { content: ''; position: absolute; inset: -5px; border-radius: inherit; }
+
+/* darwin-ui's Switch hardcodes bg-emerald-500 for its "on" track, which made
+   toggles the only green control in the app. On/selected states use the
+   system blue accent (docs/DESIGN-SYSTEM.md §3.1 "Accent roles"); green is
+   reserved for status. The track is the span right after the hidden
+   `input.peer` checkbox. */
+input.peer:checked + .bg-emerald-500 {
+  background-color: var(--color-blue-500);
+}
+
+/* darwin-ui's active sidebar pill pairs translucent blue with zinc-tinted
+   text (#ebebec on the composited surface = 3.9:1 in silk). Pure white on the
+   same surface is 4.65:1, matching the pill's text-white intent elsewhere. */
+[class*="bg-blue-500"][class*="shadow-blue-500"] {
+  color: #ffffff;
+}
+
+/* Tie Tailwind's `dark:` variant to the IN-APP theme toggle (data-theme="black")
+   instead of the OS prefers-color-scheme, so dark: classes follow the app setting. */
+@custom-variant dark (&:where([data-theme="black"], [data-theme="black"] *));
+
+/* ============================================================
+   DAISYUI V5 THEME & CUSTOMIZATION CONFIGURATION
+   ============================================================ */
+@plugin "daisyui/theme" {
+  name: "silk";
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: #FFFFFF;
+  --color-base-200: #F4F4F5;
+  --color-base-300: #E4E4E7;
+  --color-base-content: #1D1D1F;
+  --color-primary: #FF0436;
+  --color-primary-content: #FFFFFF;
+  --color-secondary: #FF4E6B;
+  --color-secondary-content: #FFFFFF;
+  --color-accent: #FF0436;
+  --color-accent-content: #FFFFFF;
+  --color-neutral: #1D1D1F;
+  --color-neutral-content: #FFFFFF;
+  --color-info: #007AFF;
+  --color-info-content: #FFFFFF;
+  --color-success: #34C759;
+  --color-success-content: #FFFFFF;
+  --color-warning: #FF9500;
+  --color-warning-content: #FFFFFF;
+  --color-error: #FF3B30;
+  --color-error-content: #FFFFFF;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.25rem;
+  --size-selector: 0.28125rem;
+  --size-field: 0.25rem;
+  --border: 0.5px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "black";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: #18181B;
+  --color-base-200: #232327;
+  --color-base-300: #3F3F46;
+  --color-base-content: #FFFFFF;
+  --color-primary: #FF0436;
+  --color-primary-content: #FFFFFF;
+  --color-secondary: #FF4E6B;
+  --color-secondary-content: #FFFFFF;
+  --color-accent: #FF0436;
+  --color-accent-content: #FFFFFF;
+  --color-neutral: #282828;
+  --color-neutral-content: #FFFFFF;
+  --color-info: #0A84FF;
+  --color-info-content: #FFFFFF;
+  --color-success: #30D158;
+  --color-success-content: #FFFFFF;
+  --color-warning: #FF9F0A;
+  --color-warning-content: #000000;
+  --color-error: #FF453A;
+  --color-error-content: #FFFFFF;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.25rem;
+  --size-selector: 0.28125rem;
+  --size-field: 0.25rem;
+  --border: 0.5px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "SaddaDark";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: #18181B;
+  --color-base-200: #232327;
+  --color-base-300: #3F3F46;
+  --color-base-content: #FFFFFF;
+  --color-primary: #FF0436;
+  --color-primary-content: #FFFFFF;
+  --color-secondary: #FF4E6B;
+  --color-secondary-content: #FFFFFF;
+  --color-accent: #FF0436;
+  --color-accent-content: #FFFFFF;
+  --color-neutral: #282828;
+  --color-neutral-content: #FFFFFF;
+  --color-info: #0A84FF;
+  --color-info-content: #FFFFFF;
+  --color-success: #30D158;
+  --color-success-content: #FFFFFF;
+  --color-warning: #FF9F0A;
+  --color-warning-content: #000000;
+  --color-error: #FF453A;
+  --color-error-content: #FFFFFF;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.25rem;
+  --size-selector: 0.28125rem;
+  --size-field: 0.25rem;
+  --border: 0.5px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* ============================================================
+   DESIGN TOKENS — the single source (docs/DESIGN-SYSTEM.md §3).
+   Every colour, type size, radius, shadow, easing and z tier the app
+   uses is declared here once. Tailwind turns each `--color-*`,
+   `--text-*`, `--radius-*`, `--shadow-*` and `--ease-*` entry into a
+   utility (`text-ink`, `bg-surface-hover`, `rounded-control`,
+   `text-2xs`, `shadow-popover`, `ease-out-expo` …). `static` keeps every
+   token emitted even when no utility uses it, because inline styles and
+   the legacy aliases below still read them with var().
+
+   Colours derive from the daisyUI theme blocks above, so they follow
+   silk (light), black (dark) and the SaddaDark boot theme
+   automatically. The two translucent tints and the link blue are the
+   only values that need a per-theme override (see the block after
+   this one); they mirror the old `x-black/N dark:x-white/N` pairs.
+   ============================================================ */
+@theme static {
+  /* Contrast: white on Tailwind's default blue-500 (#2b7fff) is 3.76:1 —
+     below WCAG AA for normal text — and darwin-ui's default button, the
+     sidebar active pill and selected options all use it. Darkening the
+     500/600 steps keeps the macOS blue hue and reaches AA everywhere at
+     once instead of restyling each control. */
+  --color-blue-500: #0b63ce;
+  --color-blue-600: #0a56b4;
+
+  /* Surfaces */
+  --color-canvas: var(--color-base-100);
+  --color-surface: var(--color-base-200);
+  --color-surface-hover: var(--color-base-300);
+  --color-surface-active: color-mix(in srgb, var(--color-base-200) 50%, var(--color-base-300) 50%);
+  --color-surface-prompt: var(--color-base-200);
+  /* Apple Music flat layout — the sidebar sits a whisper lighter than the
+     main content so the 1px divider reads subtly. */
+  --color-sidebar: color-mix(in srgb, var(--color-base-content) 5%, var(--color-base-100));
+
+  /* Ink (text and icons) and hairlines */
+  --color-ink: var(--color-base-content);
+  --color-ink-muted: color-mix(in srgb, var(--color-base-content) 70%, transparent);
+  /* 45% failed WCAG AA for normal text on every app surface (2.7-3.5:1).
+     64% is the smallest value that clears 4.5:1 on base-100/200/300 in both
+     themes while staying lighter than ink-muted (70%). */
+  --color-ink-faint: color-mix(in srgb, var(--color-base-content) 64%, transparent);
+  --color-line: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+
+  /* Translucent interactive tints — light values; dark override below. */
+  --color-tint: rgb(0 0 0 / 5%);
+  --color-tint-strong: rgb(0 0 0 / 10%);
+  /* Compact native controls in Settings; intentionally darker than tint. */
+  --color-settings-control: rgb(0 0 0 / 20%);
+  --color-settings-control-line: rgb(0 0 0 / 5%);
+  --color-playlist-liked-end: #b8032a;
+  --color-playlist-download-start: #4b6455;
+  --color-playlist-download-end: #25302a;
+  --color-artwork-ink: #F5F4F0;
+
+  /* Brand + status. `primary`/`secondary`/`error`/`info` come from the
+     daisyUI theme; these extend it. */
+  --color-primary-hover: #E0032F;
+  --color-danger: #FF453A;
+  /* Text links / selection blue. Light uses the AA blue above (#0b63ce,
+     5.9:1 on white); dark override below uses macOS dark linkColor. */
+  --color-link: #0b63ce;
+  /* Keyboard focus ring (3:1+ against base-100 in both themes). */
+  --color-focus: var(--color-primary);
+  /* Equalizer curve / boost accent (macOS system blue). */
+  --color-eq-accent: #0A84FF;
+
+  /* Type */
+  --font-sans: "SF Pro Text", "SF Pro Display", "SF Pro", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Body / UI text — SF Pro Text on Apple devices, Segoe UI with Tajawal fallback */
+  --font-text: "SF Pro Text", "SF Pro Display", "SF Pro", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Display / headings — SF Pro Display with Tajawal fallback */
+  --font-display: "SF Pro Display", "SF Pro Text", "SF Pro", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-special: "SF Pro Display", "SF Pro Text", "SF Pro", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Numerals / stats / durations — SF Pro Rounded */
+  --font-numeral: "SF Pro Rounded", "SF Pro Display", "SF Pro Text", "SF Pro", "Tajawal", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* Arabic — SF Arabic / Tajawal. Applied automatically under [dir="rtl"]
+     and :lang(ar) (see the RTL rules below); use font-arabic only for
+     Arabic runs inside an LTR page. */
+  --font-arabic: "SF Arabic", "Tajawal", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-text-ar: "SF Arabic", "Tajawal", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-special-ar: "SF Arabic", "Tajawal", "SF Pro Display", "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-numeral-ar: "SF Arabic", "Tajawal", "SF Pro Rounded", "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  /* Off-scale sizes the UI uses heavily, named so they stop being
+     arbitrary values. Font-size only (no paired line-height), exactly
+     like the `text-[Nrem]` literals they replace. rem so the
+     font-scale preference reaches them. */
+  --text-4xs: 0.5625rem;   /*  9px */
+  --text-3xs: 0.625rem;    /* 10px */
+  --text-2xs: 0.6875rem;   /* 11px — badges, meta rows */
+  --text-xs-plus: 0.8125rem; /* 13px — between xs (12) and sm (14) */
+  --text-2xl-plus: 1.75rem;  /* 28px — detail page titles (album, playlist, track) */
+  --text-sm-plus: 0.9375rem; /* 15px — between sm (14) and base (16) */
+
+  /* Radius — control: rows/buttons/inputs. Rest of the scale is Tailwind's:
+     chips rounded-lg (8) · cards rounded-2xl (16) · pills rounded-full ·
+     dots/tiny controls rounded (4). */
+  --radius-control: 10px;
+  /* Square artwork tiles and the compact Play/Shuffle page buttons. */
+  --radius-tile: 6px;
+
+  /* Elevation */
+  --shadow-popover: 0 20px 50px rgba(0, 0, 0, 0.6);
+  --shadow-overlay: 0 25px 60px rgba(0, 0, 0, 0.8);
+  /* Lifted square artwork card (playlist / album / track page heroes). */
+  --shadow-artwork: 0 20px 40px -10px rgba(0, 0, 0, 0.7);
+
+  /* Motion — one curve for enter/settle animations, one for the theme fade. */
+  --ease-out-expo: var(--ease-out-expo);
+  --duration-theme: 0.3s;
+}
+
+/* Per-theme overrides for the tokens that are not derivable from daisyUI.
+   Scoped like the `dark:` variant (data-theme="black") so the migrated
+   `x-black/N dark:x-white/N` pairs render exactly as before. */
+[data-theme="black"] {
+  --color-tint: rgb(255 255 255 / 5%);
+  --color-tint-strong: rgb(255 255 255 / 10%);
+  --color-settings-control-line: rgb(255 255 255 / 10%);
+  /* macOS dark linkColor. #0A84FF (systemBlue) is 4.3:1 on the raised
+     dark surfaces (base-200), just under AA for small text. */
+  --color-link: #419CFF;
+}
+
+/* Z tiers (strict order, do not invent levels). Local stacking inside a
+   component keeps Tailwind's z-10..z-50; anything that escapes its
+   component uses one of these. */
+@utility z-fullscreen { z-index: 90; }
+@utility z-menu { z-index: 9999; }
+@utility z-submenu { z-index: 10000; }
+@utility z-modal { z-index: 99999; }
+@utility z-system { z-index: 999999; }
+
+/* ============================================================
+   SHARED PRIMITIVES — one class per repeated visual concept.
+   Compose with utilities (`eyebrow font-semibold mb-2`); never copy
+   the expanded utility list back into markup.
+   ============================================================ */
+/* Small uppercase label above a section or step ("Step 1 of 3", "BIO"). */
+/* Section and field labels. Sentence case, secondary ink, like macOS
+   grouped-form headers; uppercase + wide tracking read as decoration. */
+@utility eyebrow {
+  @apply text-xs font-semibold text-ink-muted;
+}
+/* Header row of a settings/equalizer panel: title left, action right. */
+/* The shared dialog adds frame geometry to Darwin UI's existing shell. */
+.frame-modal {
+  @apply ak-frame ak-frame-xl ak-frame-border;
+}
+
+@utility panel-header {
+  @apply flex items-center justify-between pb-4 border-b border-tint;
+}
+/* Padded settings panel body. Pair with `.card-surface`, which paints the
+   surface and (on purpose) suppresses borders. */
+@utility panel {
+  @apply ak-frame ak-frame-2xl/6 flex flex-col gap-5;
+  /* Keep panel spacing independent of the frame's computed padding. */
+  padding: calc(var(--spacing) * 6);
+}
+/* Top-level page heading (Library, Podcasts, Settings). */
+@utility page-title {
+  @apply text-3xl sm:text-4xl font-semibold text-ink tracking-tight;
+}
+/* Shared responsive shelf for albums, artists, and release cards. */
+@utility media-grid {
+  @apply grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4;
+}
+@utility media-grid-5 {
+  @apply grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4;
+}
+@utility profile-media-grid {
+  @apply grid grid-cols-2 min-[460px]:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-4 lg:gap-5;
+}
+@utility page-heading-row {
+  @apply flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-tint pb-4;
+}
+/* Shared surface and spacing for authentication and onboarding cards. */
+@utility auth-card {
+  @apply ak-frame ak-frame-2xl/8 space-y-6;
+}
+@utility metadata-input {
+  @apply w-full h-9 px-3 rounded-xl bg-tint border border-tint-strong text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-link/60 focus:bg-white/[0.08] transition;
+}
+
+/* Legacy aliases — older code and inline styles read these names. They
+   point at the tokens above; do not give them values of their own. */
+:root {
+  --bg-base: var(--color-canvas);
+  --bg-card: var(--color-surface);
+  /* Was read (Select, Textarea, Equalizer) but never defined, which made
+     those fills transparent/black. Now the card surface. */
+  --bg-surface: var(--color-surface);
+  --bg-hover: var(--color-surface-hover);
+  --bg-active: var(--color-surface-active);
+  --bg-prompt: var(--color-surface-prompt);
+  --bg-sidebar: var(--color-sidebar);
+  --line: var(--color-line);
+  --ink: var(--color-ink);
+  --ink-muted: var(--color-ink-muted);
+  --ink-faint: var(--color-ink-faint);
+  --icon-color: var(--color-ink);
+
+  --accent-red: var(--color-primary);
+  --accent-pink: var(--color-secondary);
+  --accent-gradient: linear-gradient(135deg, var(--color-primary) 0%, var(--color-secondary) 100%);
+  --accent-gradient-hover: linear-gradient(135deg, var(--color-primary-hover) 0%, #FF3D5C 100%);
+  --accent-purple: var(--color-primary);
+  --now-playing: var(--color-primary);
+  --slider-fill: var(--color-primary);
+
+  /* darwin-ui's Modal sets `style="z-index: var(--z-modal)"` and has no
+     class fallback: without this variable the overlay computes to z-index
+     auto and every Modal (Jam, shortcuts, ...) renders UNDER the app shell.
+     It is the `z-modal` tier of §3.6. (#19 removed the old 9999 value as
+     "unused" and the modals went missing.) Do not delete it. */
+  --z-modal: 99999;
+  --z-dialog: 100000;
+
+  /* Page layout spacing (macOS HIG). Responsive, so these stay plain
+     custom properties instead of @theme entries. */
+  --page-padding-x: 1.25rem;  /* 20px compact */
+  --page-padding-y: 1.5rem;   /* 24px */
+  --grid-gap: 1.25rem;        /* 20px gutter between cards */
+}
+
+@media (min-width: 640px) {
+  :root {
+    --page-padding-x: 1.5rem;
+    /* 24px on tablet / medium */
+    --page-padding-y: 1.75rem;
+    /* 28px */
+    --grid-gap: 1.25rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --page-padding-x: 2rem;
+    /* 32px on wide desktop */
+    --page-padding-y: 2rem;
+    /* 32px */
+    --grid-gap: 1.25rem;
+  }
+}
+
+/* Single source of truth for all page-level content containers */
+.page-container,
+.view-container {
+  padding-left: var(--page-padding-x);
+  padding-right: var(--page-padding-x);
+  padding-top: var(--page-padding-y);
+  padding-bottom: var(--page-padding-y);
+}
+
+/* Negative margin helper for full-bleed hero headers (Artist, Album, Track headers) */
+.hero-full-bleed {
+  margin-left: calc(-1 * var(--page-padding-x));
+  margin-right: calc(-1 * var(--page-padding-x));
+  margin-top: calc(-1 * var(--page-padding-y));
+}
+
+
+body {
+  background-color: var(--bg-base);
+  color: var(--ink);
+  transition: background-color 0.3s ease, color 0.3s ease;
+  font-family: var(--font-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  /* Native-app feel: UI chrome isn't selectable and shows an arrow cursor. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: default;
+  overscroll-behavior: none;
+}
+
+/* Text the user may want to copy or edit stays selectable. */
+input,
+textarea,
+[contenteditable="true"],
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+button,
+[role="button"],
+a,
+summary,
+select,
+label[for] {
+  cursor: pointer;
+}
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: default;
+}
+
+/* Press feedback for touch and mouse. Uses the `scale` property so it
+   doesn't fight Tailwind transform utilities. */
+@layer base {
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    scale: 0.97;
+  }
+  [role="slider"]:active,
+  input[type="range"]:active {
+    scale: 1;
+  }
+}
+
+/* ============================================================
+   THEME-SWITCH SYNC — every surface/text/border driven by theme
+   tokens fades with the shell (300ms) instead of snapping.
+   The :not() guard leaves elements with their own animation
+   timing (transition-*, e.g. hover/press states) untouched.
+   Only background/color/border are transitioned, so transform,
+   opacity and filter animations are never affected.
+   ============================================================ */
+[style*="var(--bg-"]:not([class*="transition"]),
+[style*="var(--ink"]:not([class*="transition"]),
+[style*="var(--line"]:not([class*="transition"]),
+[class*="bg-[var(--bg-"]:not([class*="transition"]),
+[class*="text-[var(--ink"]:not([class*="transition"]),
+[class*="border-[var(--line"]:not([class*="transition"]),
+[class*="text-ink"]:not([class*="transition"]),
+[class*="bg-ink"]:not([class*="transition"]),
+[class*="bg-canvas"]:not([class*="transition"]),
+[class*="bg-surface"]:not([class*="transition"]),
+[class*="bg-sidebar"]:not([class*="transition"]),
+[class*="bg-line"]:not([class*="transition"]),
+[class*="border-line"]:not([class*="transition"]) {
+  transition-property: background-color, color, border-color;
+  transition-duration: var(--duration-theme);
+  transition-timing-function: ease;
+}
+
+/* Plain token-driven helper classes (no Tailwind transition utility
+   in markup) get the same 300ms theme fade. Guarded identically. */
+.card-surface:not([class*="transition"]),
+.btn-primary-wl:not([class*="transition"]),
+.btn-outline-wl:not([class*="transition"]) {
+  transition-property: background-color, color, border-color;
+  transition-duration: var(--duration-theme);
+  transition-timing-function: ease;
+}
+
+/* Force all form controls, inputs, textareas, buttons, selects to inherit typography */
+input,
+textarea,
+select,
+button,
+optgroup {
+  font-family: var(--font-text) !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+input::placeholder,
+textarea::placeholder,
+::placeholder {
+  font-family: var(--font-text) !important;
+}
+
+/* Headings and display labels */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.font-display,
+.apple-large-title,
+.apple-title-1,
+.apple-title-2,
+.apple-title-3 {
+  font-family: var(--font-display);
+}
+
+/* RTL / Arabic specific text controls */
+[dir="rtl"],
+:lang(ar),
+.font-ar,
+.font-text-ar {
+  font-family: var(--font-text-ar) !important;
+}
+
+[dir="rtl"] input,
+[dir="rtl"] textarea,
+[dir="rtl"] select,
+[dir="rtl"] button,
+:lang(ar) input,
+:lang(ar) textarea,
+:lang(ar) select,
+:lang(ar) button {
+  font-family: var(--font-text-ar) !important;
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] h4,
+[dir="rtl"] h5,
+[dir="rtl"] h6,
+:lang(ar) h1,
+:lang(ar) h2,
+:lang(ar) h3,
+:lang(ar) h4,
+:lang(ar) h5,
+:lang(ar) h6 {
+  font-family: var(--font-special-ar) !important;
+}
+
+/* Prevent native image/UI dragging on non-track elements */
+img,
+svg,
+button,
+input,
+[role="button"] {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+img,
+svg,
+button,
+[role="button"] {
+  user-select: none;
+}
+
+.font-text {
+  font-family: var(--font-text);
+}
+
+.font-numeral {
+  font-family: var(--font-numeral);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.font-special {
+  font-family: var(--font-special);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-display-regular {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+
+.font-display-medium {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.font-display-semibold {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+::placeholder {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.font-text-ar {
+  font-family: var(--font-text-ar);
+}
+
+.font-special-ar {
+  font-family: var(--font-special-ar);
+}
+
+.font-numeral-ar {
+  font-family: var(--font-numeral-ar);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.28s var(--ease-out-expo) forwards;
+}
+
+.ambient-glow-container {
+  position: absolute;
+  inset: -0.125rem;
+  border-radius: 0.75rem;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.4s var(--ease-out-expo);
+}
+
+.ambient-glow-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0.75rem;
+  filter: blur(18px);
+  opacity: 0.45;
+  transition: opacity 0.4s var(--ease-out-expo);
+  will-change: opacity, filter;
+}
+
+/* DaisyUI 3D Card Hover Effect (8 Grid Zones) */
+.hover-3d {
+  position: relative;
+  display: block;
+  perspective: 900px;
+  transform-style: preserve-3d;
+}
+
+.hover-3d>.card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.35s var(--ease-out-expo), box-shadow 0.35s var(--ease-out-expo);
+  will-change: transform;
+}
+
+.hover-3d>div:not(.card) {
+  position: absolute;
+  z-index: 25;
+  width: 33.333%;
+  height: 33.333%;
+  pointer-events: auto;
+}
+
+.hover-3d>div:nth-child(2) {
+  top: 0;
+  left: 0;
+}
+
+.hover-3d>div:nth-child(3) {
+  top: 0;
+  left: 33.333%;
+}
+
+.hover-3d>div:nth-child(4) {
+  top: 0;
+  left: 66.666%;
+}
+
+.hover-3d>div:nth-child(5) {
+  top: 33.333%;
+  left: 0;
+}
+
+.hover-3d>div:nth-child(6) {
+  top: 33.333%;
+  left: 66.666%;
+}
+
+.hover-3d>div:nth-child(7) {
+  top: 66.666%;
+  left: 0;
+}
+
+.hover-3d>div:nth-child(8) {
+  top: 66.666%;
+  left: 33.333%;
+}
+
+.hover-3d>div:nth-child(9) {
+  top: 66.666%;
+  left: 66.666%;
+}
+
+.hover-3d>div:nth-child(2):hover~.card {
+  transform: rotateX(8deg) rotateY(-8deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(3):hover~.card {
+  transform: rotateX(8deg) rotateY(0deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(4):hover~.card {
+  transform: rotateX(8deg) rotateY(8deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(5):hover~.card {
+  transform: rotateX(0deg) rotateY(-8deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(6):hover~.card {
+  transform: rotateX(0deg) rotateY(8deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(7):hover~.card {
+  transform: rotateX(-8deg) rotateY(-8deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(8):hover~.card {
+  transform: rotateX(-8deg) rotateY(0deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+.hover-3d>div:nth-child(9):hover~.card {
+  transform: rotateX(-8deg) rotateY(8deg) scale3d(1.025, 1.025, 1.025);
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.7);
+}
+
+/* Apple Music Typographic Hierarchy */
+.apple-large-title {
+  font-family: var(--font-special);
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.apple-title-1 {
+  font-family: var(--font-special);
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.apple-title-2 {
+  font-family: var(--font-special);
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.apple-title-3 {
+  font-family: var(--font-special);
+  font-size: 1rem;
+  line-height: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.apple-body {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+
+.apple-subhead {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.apple-caption {
+  font-size: 0.6875rem;
+  line-height: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.card-surface {
+  background-color: var(--bg-card);
+  border: none;
+}
+
+/* Hide scrollbars globally across all browsers while retaining smooth scrollability */
+::-webkit-scrollbar {
+  display: none !important;
+  width: 0px !important;
+  height: 0px !important;
+  background: transparent !important;
+}
+
+* {
+  -ms-overflow-style: none !important;
+  /* IE and Edge */
+  scrollbar-width: none !important;
+  /* Firefox */
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1;
+  color: var(--ink-muted);
+  transition: background 0.15s ease, color 0.15s ease;
+  cursor: pointer;
+  position: relative;
+}
+
+.side-item:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.side-item.active {
+  background: var(--bg-active);
+  color: var(--ink);
+}
+
+.track-row.playing {
+  background: var(--bg-active);
+}
+
+.track-row.playing .track-title {
+  color: var(--now-playing) !important;
+  font-weight: 600;
+}
+
+input[type=range] {
+  accent-color: var(--ink);
+}
+
+.btn-primary-wl {
+  background: var(--ink) !important;
+  color: var(--bg-base) !important;
+  border: 0 !important;
+}
+
+.btn-primary-wl:hover {
+  opacity: .9;
+  background: var(--ink) !important;
+  color: var(--bg-base) !important;
+}
+
+.btn-outline-wl {
+  background: transparent !important;
+  border: 0.5px solid var(--line) !important;
+  color: var(--ink) !important;
+}
+
+.btn-outline-wl:hover {
+  background: var(--bg-hover) !important;
+}
+
+.dots span,
+.step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  display: inline-block;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  transition: width 0.35s var(--ease-out-expo),
+    background-color 0.3s var(--ease-out-expo),
+    transform 0.35s var(--ease-out-expo);
+  will-change: width, background-color, transform;
+}
+
+.dots span.active,
+.step-dot.active {
+  background: var(--ink);
+  width: 24px;
+  border-radius: 999px;
+}
+
+.lastfm-red {
+  background: #D51007 !important;
+  color: #ffffff !important;
+}
+
+.lastfm-red:hover {
+  background: #b60d06 !important;
+  color: #ffffff !important;
+}
+
+@keyframes slideFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-slide-fade {
+  animation: slideFadeIn 0.25s var(--ease-out-expo) both;
+  will-change: opacity, transform;
+  backface-visibility: hidden;
+}
+
+/* Hardware-Accelerated Onboarding Step Transition */
+@keyframes stepFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-step-blur {
+  animation: stepFadeIn 0.35s var(--ease-out-expo) forwards;
+  will-change: opacity, transform;
+  backface-visibility: hidden;
+}
+
+/* NOTE: removed unused one-off animations (audit 2026-10-06):
+   btnShine + btn-shine-effect, sheetSlideUp + animate-sheet-up,
+   popoverExpand + animate-popover-expand variants, popoverShrink +
+   animate-popover-shrink variants, searchRecent + animate-search-recent
+   variants, centerShrink + animate-center-shrink, backdropFadeOut +
+   animate-backdrop-fade-out, and the duplicate popoverExpandLTR block.
+   Popovers and menus all use framer-motion POPOVER tokens from
+   lib/animation-config.ts; dialogs use centerExpand below. */
+
+/* Centered-dialog panel — canonical dialog animation (matches Darwin UI
+   <Modal> panel + lib/animation-config.ts `dialogPanel`): scale .95 +
+   10px rise, slow (0.4s) expo-out. Pair with .animate-fade-in backdrop. */
+@keyframes centerExpand {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-center-expand {
+  transform-origin: center center;
+  animation: centerExpand 0.4s var(--ease-out-expo) forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+/* ============================================================
+   JAM SESSION UI
+   ============================================================ */
+
+/* Live pulsing green dot for active Jam badge */
+.jam-badge-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22C55E;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.jam-badge-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: rgba(34, 197, 94, 0.4);
+  animation: jamPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes jamPulse {
+
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+
+  50% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+/* Pulsing ring around music icon in Jam modal header */
+.jam-pulse-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.jam-pulse-ring::before,
+.jam-pulse-ring::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  animation: jamRingPulse 2.2s ease-out infinite;
+}
+
+.jam-pulse-ring::after {
+  inset: -14px;
+  animation-delay: 0.6s;
+}
+
+@keyframes jamRingPulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+/* Jam badge button glow in PlayerBar */
+.jam-active-glow {
+  box-shadow: 0 0 8px rgba(255, 4, 54, 0.35), 0 0 2px rgba(255, 78, 107, 0.6);
+  animation: jamGlow 2.5s ease-in-out infinite;
+}
+
+@keyframes jamGlow {
+
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(255, 4, 54, 0.3);
+  }
+
+  50% {
+    box-shadow: 0 0 14px rgba(255, 4, 54, 0.55), 0 0 4px rgba(255, 78, 107, 0.7);
+  }
+}
+
+/* Stacked participant avatars in PlayerBar */
+.jam-avatar-stack {
+  display: flex;
+  align-items: center;
+}
+
+.jam-avatar-stack img {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-card);
+  margin-left: -6px;
+  object-fit: cover;
+  transition: transform 0.2s ease;
+}
+
+.jam-avatar-stack img:first-child {
+  margin-left: 0;
+}
+
+.jam-avatar-stack img:hover {
+  transform: translateY(-2px) scale(1.1);
+  z-index: 5;
+}
+
+/* ============================================================
+   FOCUS RING — single signature-red keyboard-focus ring.
+   Mouse/touch interaction stays ring-free (:focus without
+   :focus-visible is suppressed); keyboard tab focus always
+   shows a 2px --color-focus ring with offset so the focused
+   control is identifiable without shifting layout.
+   It lives in @layer base so a component that draws its own
+   indicator (focus-visible:ring-*, focus-within:border-*) can
+   still opt out with `focus-visible:outline-none`.
+   (WCAG 2.4.7 Focus Visible; red is 3.96:1 on white and 4.5:1
+   on the dark base, above the 3:1 non-text minimum.)
+   ============================================================ */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Sliders draw their own thumb; ring the whole control box instead of
+     the 4px track so the ring reads as a pill around the slider. */
+  [role="slider"]:focus-visible,
+  input[type="range"]:focus-visible {
+    outline-offset: 0;
+    border-radius: 9999px;
+  }
+}
+
+/* darwin-ui controls (Button, sidebar items, tabs) ship
+   `outline-none` / `focus-visible:outline-none` plus a blue-500/50 ring,
+   about 2:1 on silk.
+   Give them the app ring so focus looks the same everywhere. Unlayered on
+   purpose: it has to beat the library's utility. */
+[class*="focus-visible:outline-none"]:focus-visible,
+[class*="focus-visible:ring-blue-500"]:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+/* Sidebar rows use the same visible keyboard focus indicator as other controls. */
+.sadda-darwin-sidebar button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* ============================================================
+   SLEEK SPOTIFY-GRADE PLAYER SLIDERS (Progress & Volume)
+   ============================================================ */
+.player-slider {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  background: transparent;
+  cursor: pointer;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.player-slider:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Chrome, Safari, Edge, Webkit */
+.player-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--slider-bg, rgba(255, 255, 255, 0.2));
+  border: none;
+  transition: height 0.15s ease;
+}
+
+.group:hover .player-slider::-webkit-slider-runnable-track,
+.player-slider:hover::-webkit-slider-runnable-track {
+  height: 6px;
+}
+
+.player-slider::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  margin-top: -4px;
+  border: none;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+  opacity: 0;
+}
+
+.group:hover .player-slider::-webkit-slider-thumb,
+.player-slider:hover::-webkit-slider-thumb,
+.player-slider:active::-webkit-slider-thumb {
+  opacity: 1;
+  transform: scale(1.15);
+  margin-top: -3px;
+}
+
+/* Firefox */
+.player-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--slider-bg, rgba(255, 255, 255, 0.2));
+  border: none;
+  transition: height 0.15s ease;
+}
+
+.group:hover .player-slider::-moz-range-track,
+.player-slider:hover::-moz-range-track {
+  height: 6px;
+}
+
+.player-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+  opacity: 0;
+}
+
+.group:hover .player-slider::-moz-range-thumb,
+.player-slider:hover::-moz-range-thumb,
+.player-slider:active::-moz-range-thumb {
+  opacity: 1;
+  transform: scale(1.15);
+}
+
+.player-slider::-moz-range-progress {
+  border-radius: 9999px;
+  background: var(--slider-fill, var(--ink));
+  height: 4px;
+}
+
+.group:hover .player-slider::-moz-range-progress,
+.player-slider:hover::-moz-range-progress {
+  height: 6px;
+}
+
+/* ============================================================
+   RELEASE / PLAYLIST / ALBUM METADATA FOOTER SPEC
+   ============================================================ */
+.release-meta {
+  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  transition: color 0.3s ease;
+  color: #b3b3b3;
+  font-size: 12px;
+  line-height: 1.7;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+
+[data-theme="silk"] .release-meta {
+  color: #6b7280;
+}
+
+.release-meta .date {
+  color: #cccccc;
+  font-weight: 500;
+}
+
+[data-theme="silk"] .release-meta .date {
+  color: #374151;
+}
+
+.release-meta p {
+  margin: 0;
+}
+
+/* ============================================================
+   TRACK NUMBER & TITLE SPEC
+   ============================================================ */
+.track-number {
+  transition: color 0.3s ease;
+  color: #788394;
+  /* muted cool blue-gray */
+  font-weight: 600;
+  /* semibold — slightly bolder for crisp legibility */
+  font-size: 14px;
+  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  min-width: 20px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  /* keeps 1–9 and 10–12 aligned */
+  -webkit-font-smoothing: antialiased;
+}
+
+[dir="rtl"] .track-number {
+  text-align: right;
+}
+
+[data-theme="silk"] .track-number {
+  color: #556274;
+  font-weight: 600;
+}
+
+.track-title {
+  transition: color 0.3s ease;
+  color: #f2f2f2;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+[data-theme="silk"] .track-title {
+  color: #1e293b;
+}
+
+/* ============================================================
+   PLAYERBAR NOW PLAYING OVERFLOW & TRUNCATION FIX
+   ============================================================ */
+.playerbar-nowplaying,
+.playerbar-nowplaying * {
+  min-width: 0;
+}
+
+.playerbar-nowplaying .relative.inline-flex,
+.playerbar-nowplaying [data-floating-root] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+.playerbar-nowplaying button[data-floating-trigger],
+.playerbar-nowplaying span[data-floating-trigger] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* ============================================================
+   PLAYERBAR SLIDER HIT-AREA ENLARGEMENT (Progress & Volume)
+   Makes the invisible interactive area much taller without
+   changing the visual track thickness. The Darwin UI Slider
+   renders a [role="slider"] element whose bounding rect is
+   used for seek/volume calculation — adding vertical padding
+   expands the grab/seek zone by 28px total (14px top+bottom)
+   while negative margin keeps layout unchanged.
+   ============================================================ */
+.playerbar-slider-hitarea [role="slider"] {
+  /* 4px sm track + 20px vertical padding = 24px target (WCAG 2.2
+     target-size-minimum); the matching negative margin keeps the layout
+     byte-identical. */
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+  margin-top: -10px !important;
+  margin-bottom: -10px !important;
+}
+
+/* Keep layout stable — the outer flex container stays centered */
+.playerbar-progress,
+.playerbar-volume {
+  min-width: 0;
+}
+
+/* Enlarge thumb hit-area invisibly so dragging is forgiving.
+   (This also hides darwin's thumb ring; keyboard focus on the thumb is
+   shown by the app outline instead, see FOCUS RING.) */
+.playerbar-slider-hitarea [role="slider"] > div:last-child {
+  /* thumb */
+  box-shadow: 0 0 0 6px transparent !important;
+}
+
+/* Slight visual growth on hover/active for affordance */
+.playerbar-progress:hover [role="slider"] > div:first-child,
+.playerbar-progress [role="slider"]:active > div:first-child,
+.playerbar-volume:hover [role="slider"] > div:first-child,
+.playerbar-volume [role="slider"]:active > div:first-child {
+  transform: scaleY(1.25);
+  transform-origin: center;
+  transition: transform 0.12s ease;
+}
+/* ============================================================
+   Sonora-parity display prefs (applied via displayPrefs.ts).
+   Keys: sadda_reduce_motion (.sadda-rm), sadda_reduce_transparency
+   (.sadda-rt), sadda_lyrics_blur (.lyrics-blur on <html>), font scale
+   (--sadda-font-scale) and lyric scale (--sadda-lyric-scale) vars.
+   ============================================================ */
+:root {
+  --sadda-font-scale: 1;
+  --sadda-lyric-scale: 1;
+}
+
+html {
+  font-size: calc(16px * var(--sadda-font-scale, 1));
+}
+
+/* Reduce motion: honor OS setting by default, plus manual toggle. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.sadda-darwin-sidebar button[data-sidebar-selected] {
+  background: var(--color-tint-strong, rgba(59, 130, 246, 0.18));
+  box-shadow: inset 0 0 0 1px var(--color-primary, #3b82f6);
+}
+html.sadda-rm *, html.sadda-rm *::before, html.sadda-rm *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Reduce transparency: flatten glass surfaces (Sonora blur toggle inverse). */
+html.sadda-rt .glass,
+html.sadda-rt [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.sadda-rt .glass {
+  background-color: var(--bg-card) !important;
+}
+
+/* Lyric sheet scaling (Sonora panel/fullscreen lyric scale). */
+.lyric-sheet {
+  font-size: calc(0.875rem * var(--sadda-lyric-scale, 1));
+}
+.lyric-sheet .lyric-line.lyric-active {
+  font-size: calc(1rem * var(--sadda-lyric-scale, 1));
+}
+
+/* Lyric blur for inactive lines (Sonora blur_lyrics). */
+html.lyrics-blur .lyric-sheet .lyric-line:not(.lyric-active) {
+  filter: blur(1.5px);
+}
+html.lyrics-blur .lyric-sheet .lyric-line:not(.lyric-active):hover {
+  filter: none;
+}
+
+/* Darwin UI Sidebar scroll fix: Darwin's item list (`flex-1 space-y-1`)
+   has no overflow of its own, so long nav + playlist lists were clipped
+   with no way to scroll. Constrain the flex child and scroll it, keeping
+   the bottom section (collapse / Settings / Logout) pinned. */
+.sadda-darwin-sidebar {
+  min-height: 0;
+}
+/* Darwin sets a fixed inline width on its desktop rail. Override it with
+   the saved width, while preserving the collapse animation. */
+.sadda-darwin-sidebar > .flex-1 > .hidden.md\:flex {
+  width: 56px !important;
+  transition: width 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sadda-darwin-sidebar[data-resizable="true"] > .flex-1 > .hidden.md\:flex {
+  width: var(--sadda-sidebar-width) !important;
+}
+.sadda-darwin-sidebar[data-resizing="true"] > .flex-1 > .hidden.md\:flex {
+  transition: none;
+}
+.sadda-darwin-sidebar > .hidden.md\:flex {
+  min-height: 0;
+}
+.sadda-darwin-sidebar .flex-1.space-y-1 {
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.sadda-darwin-sidebar .mt-auto.space-y-1 {
+  flex-shrink: 0;
+}
+
+/* Below md, Darwin swaps the rail for a drawer opened by its "Open menu"
+   button (fixed, top right).
+   1. The closed drawer is only translated off-canvas, so its rows stayed in
+      the tab order and the accessibility tree: Tab walked into invisible
+      buttons, and "Library" etc. resolved to rows nobody could click. Hide
+      it while the button still offers "Open menu".
+   2. Its row list has no overflow of its own, so a long playlist list
+      pushed Settings / Logout below the screen. Scroll it like the rail. */
+.sadda-darwin-sidebar:has(button[aria-label="Open menu"]) .fixed.w-64.md\:hidden {
+  visibility: hidden;
+}
+.sadda-darwin-sidebar .fixed.w-64.md\:hidden > .flex.h-full > .space-y-1:first-child {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+/* Collapsed rail: Darwin wraps every icon button in a `relative inline-flex`
+   div (its tooltip anchor). Inline boxes shrink to the 20px glyph, ignore
+   `space-y-1` margins and sit side by side whenever the 40px column has room
+   for two (no scrollbar, or mid width-animation), so icons clumped into each
+   other. Make every row a full-width block with one fixed button size so all
+   icons (nav, folders, playlists, Settings, Logout) share one rhythm. */
+.sadda-darwin-sidebar .hidden.md\:flex .space-y-1 > .relative.inline-flex {
+  display: flex;
+  width: 100%;
+}
+.sadda-darwin-sidebar .hidden.md\:flex .space-y-1 > .relative.inline-flex > button {
+  width: 100%;
+  height: 36px;
+  aspect-ratio: auto;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sadda-darwin-sidebar .hidden.md\:flex .space-y-1 > .relative.inline-flex > button > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Hide Darwin's in-sidebar collapse toggle (beside Settings) — collapsing
+   stays available via the Topbar sidebar button, which drives the same
+   controlled `collapsed` state. */
+.sadda-darwin-sidebar button[aria-label="Collapse sidebar"],
+.sadda-darwin-sidebar button[aria-label="Expand sidebar"] {
+  display: none;
+}
+
+
+/* ── Skeletons ───────────────────────────────────────────────────────────
+   One shimmer for the whole app. `background-attachment: fixed` makes every
+   block share one light sweep across the viewport, so a page skeleton reads
+   as a single surface loading rather than dozens of blinking boxes.
+   The blocks fade in after a short delay: loads that finish fast (cache,
+   local data) never flash a skeleton at all. */
+@keyframes skeletonSweep {
+  from { background-position: -100vw 0; }
+  to { background-position: 100vw 0; }
+}
+
+@keyframes skeletonAppear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.skeleton {
+  --sk-base: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  --sk-shine: color-mix(in oklab, var(--color-base-content) 11%, transparent);
+  background-color: var(--sk-base);
+  background-image: linear-gradient(
+    100deg,
+    transparent 0%,
+    transparent 35%,
+    var(--sk-shine) 50%,
+    transparent 65%,
+    transparent 100%
+  );
+  background-size: 100vw 100%;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  animation:
+    skeletonSweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite,
+    skeletonAppear 240ms ease-out 120ms both;
+}
+
+/* Content arriving after a skeleton: a short settle, no bounce. */
+@keyframes pageReveal {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.page-reveal {
+  animation: pageReveal 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    background-image: none;
+    animation: skeletonAppear 200ms ease-out 120ms both;
+  }
+  .page-reveal { animation: none; }
+}

@@ -1,0 +1,162 @@
+[package]
+name = "sadda"
+version = "1.1.0"
+description = "Sadda Music Player"
+authors = ["sadda Contributors"]
+license = "GPL-3.0-or-later"
+edition = "2021"
+
+[lib]
+name = "sadda_lib"
+# Desktop targets link the library into `sadda`; emitting standalone static
+# and dynamic libraries on every rebuild adds two expensive outputs.
+crate-type = ["rlib"]
+
+# P9 Spotify playback: the empty `librespot` feature is the single switch for
+# the future port (see src/spotify_playback.rs module docs). Declaring it
+# makes the cfg probe real while adding ZERO dependencies today.
+[features]
+default = []
+librespot = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+# vergen stays at 9.0.6 through Cargo.lock (it is only a transitive build
+# dependency of librespot-core via vergen-gitcl). librespot-core 0.8.0's build
+# script breaks against vergen 9.1.0 (vergen_lib trait mismatch between
+# vergen-lib 0.1.6 via vergen-gitcl and vergen-lib 9.1.0), so do not
+# `cargo update -p vergen` past 9.0.x. A direct `vergen = "=9.0.6"` pin here
+# was never used by build.rs and only produced an unused-dependency warning.
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-log = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "2"
+auto-launch = "0.5"
+tauri-plugin-deep-link = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json"] }
+# Sonora-port P3: in-memory hot caches (search / stream formats / images / home).
+# Mirrors Sonora `state/src/catalog.rs` two-tier pattern (moka future + sync).
+moka = { version = "0.12", features = ["future", "sync"] }
+flate2 = "1"
+async-trait = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "fs", "process", "time", "net", "io-util"] }
+regex = "1"
+ytmusic-rs = "0.1"
+# Sonora-port P1: sonorahq fork side-by-side (typed API, &self concurrency,
+# resolve/player caches, best_audio/download, PO-token Minter).
+# Kept alongside legacy `ytmusic-rs 0.1` (which still serves home/charts/
+# moods/watch/lyrics — the fork has no such endpoints). Package name is
+# `ytmusic`, imported as `ytmusic_fork`.
+ytmusic-fork = { package = "ytmusic", git = "https://github.com/sonorahq/ytmusic-rs", rev = "d4ec8ad" }
+urlencoding = "2.1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+id3 = "1.14"
+md-5 = "0.10"
+# Sonora-port P10: Deezer `BF_CBC_STRIPE` audio decryption
+# (sonora/crates/music/src/deezer/decrypt.rs). Same crate versions as the
+# Sonora workspace (blowfish 0.9, cbc 0.1) so the key schedule + CBC chain
+# behave identically; md-5 above is the shared digest.
+blowfish = "0.9"
+cbc = "0.1"
+hex = "0.4"
+walkdir = "2.5"
+lofty = "0.21"
+discord-rich-presence = "0.2"
+soundcloud-rs = "0.14.0"
+base64 = "0.22"
+# PKCE (S256) for the Spotify public-client OAuth flow. Already present in the
+# dependency graph, so this adds no new download.
+sha2 = "0.10"
+strsim = "0.11"
+hifi-api = { path = "crates/hifi-api", default-features = false }
+colored = "2"
+chrono = "0.4"
+iana-time-zone = "0.1"
+# Sonora-port Spotify (same mechanism as sonora/crates/music/src/spotify/*):
+# librespot session + spclient metadata via Spotify's own web client.
+# Native Premium playback uses librespot-playback with the rodio sink.
+# Other accounts retain Sadda's existing source resolver.
+librespot-core = { version = "0.8.0", default-features = false, features = ["rustls-tls-native-roots"] }
+librespot-playback = { version = "0.8.0", default-features = false, features = ["rodio-backend", "rustls-tls-native-roots"] }
+cpal = "0.16"
+librespot-protocol = "0.8.0"
+anyhow = "1"
+oauth2 = "5.0"
+open = "5.4"
+protobuf = "3"
+http = "1.3"
+bytes = "1"
+# OS keychain for high-value secrets (OAuth tokens, client secrets). Each
+# platform enables its native backend below; without one, keyring 3 silently
+# uses an in-memory mock and nothing persists. Falls back to SQLite when the
+# keychain is unavailable at runtime (see db.rs save_setting).
+keyring = "3"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Globalization",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
+
+# MPRIS widget (Linux only; Sonora remote/mpris.rs parity). Target-gated so
+# Windows/macOS builds never compile D-Bus code.
+[target.'cfg(target_os = "linux")'.dependencies]
+mpris-server = "0.10"
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+
+[patch.crates-io]
+discord-rich-presence = { path = "vendor/discord-rich-presence" }
+# librespot-core 0.8.0 calls exit(1) when a free Spotify account connects,
+# killing Sadda on startup for free users. Vendored with that one call
+# replaced by a warning (see vendor/librespot-core/src/session.rs).
+librespot-core = { path = "vendor/librespot-core" }
+# NOTE (Sonora-port): vendored `rustypipe` removed — its rquickjs 0.9 C symbols
+# collide at MSVC link time with the fork's rquickjs 0.12 (LNK2005). Fork
+# `best_audio` + legacy `ytmusic-rs` crate + direct InnerTube cover its paths.
+# ytmusic-rs 0.1.1 panics with "index out of bounds" in parsers/search.rs when
+# YouTube returns a localized search-result-type list longer than the hardcoded
+# ALL_RESULT_TYPES (locale-dependent). Vendor with a safe .get() fallback.
+ytmusic-rs = { path = "vendor/ytmusic-rs" }
+# NOTE: sonorahq/librespot fork (rev d16b7fa) carries the audio-codec sinks
+# + rodio backend needed for the final playback step. Its build script
+# currently fails against vergen 9.1.0 (trait mismatch, see cargo check).
+# Auth + spclient metadata (this module) work identically on crates.io
+# librespot-core/protocol 0.8.0, so no patch is applied until the native
+# audio pipeline lands — then re-add the fork pins verbatim from the
+# Sonora workspace Cargo.toml lines 182-188.
+
+# ── Compiler Performance Profiles ──────────────────────────────────────────
+[profile.dev]
+# Fast incremental builds: minimal debug symbols ("line tables only")
+# drastically reduces disk I/O and PDB link time while keeping stack trace line numbers.
+debug = 1
+
+# Optimize heavy external dependencies (Tauri, reqwest, serde, ytmusic-fork, etc.)
+# so runtime is fast, but keep your local app code unoptimized for fast re-compiles.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Production Release Profile
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+

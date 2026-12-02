@@ -1,0 +1,126 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sadda",
+  "version": "1.1.0",
+  "identifier": "com.sadda.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "title": "Sadda",
+        "width": 1334,
+        "height": 842,
+        "minWidth": 1128,
+        "minHeight": 746,
+        "center": true,
+        "resizable": true,
+        "shadow": true,
+        "focus": true,
+        "decorations": false,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self' ipc: http://ipc.localhost",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' asset: http://asset.localhost data: blob: https: http:",
+        "media-src": "'self' asset: http://asset.localhost blob: data: https: http:",
+        "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost https: wss: http:",
+        "font-src": "'self' data: https:",
+        "worker-src": "'self' blob:",
+        "frame-src": "'none'",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self' ipc: http://ipc.localhost",
+        "script-src": "'self' 'unsafe-inline'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' asset: http://asset.localhost data: blob: https: http:",
+        "media-src": "'self' asset: http://asset.localhost blob: data: https: http:",
+        "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost https: wss: http: ws://localhost:1420 http://localhost:1420",
+        "font-src": "'self' data: https:",
+        "worker-src": "'self' blob:",
+        "frame-src": "'none'",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$AUDIO/**",
+          "$DOWNLOAD/**",
+          "$HOME/Music/**",
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "$APPCACHE/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "fileAssociations": [
+      {
+        "ext": [
+          "mp3",
+          "flac",
+          "wav",
+          "m4a",
+          "aac",
+          "ogg",
+          "oga",
+          "opus",
+          "wma",
+          "aiff",
+          "aif"
+        ],
+        "name": "Audio file",
+        "description": "Open audio files with Sadda",
+        "role": "Viewer"
+      }
+    ],
+    "resources": [
+      "resources/*"
+    ],
+    "targets": [
+      "msi",
+      "nsis",
+      "dmg",
+      "app",
+      "deb",
+      "appimage"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "sadda"
+        ]
+      }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU0MTI1ODgzMjlEODNDMTQKUldRVVBOZ3BnMWdTNVA0TWpvS3RmWmU3RGEyMXgzWW9ueHpEMEVaZmhTOSswdGN5K2Q2cTR0ekYK",
+      "endpoints": []
+    }
+  }
+}

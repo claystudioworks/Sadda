@@ -1,0 +1,110 @@
+/**
+ * Sonora lyric text animations — DOM twins of the aside.rs motion:
+ * lane-in/lane-out (Base 200ms ease-in-out), sheet resolve (blur + fade in,
+ * once, ease-in-out), and the karaoke sweep overlay primitives.
+ */
+
+/* Word sweep: base text + absolutely-clipped lit layer with a soft edge. */
+.sn-word {
+  position: relative;
+  display: inline-block;
+  white-space: pre-wrap;
+}
+
+.sn-word-lit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* The sheet is text-center; the lit copy must pin to the word's left edge. */
+  text-align: left;
+}
+
+/* `pre` (not `nowrap`) keeps the word's trailing space, so the lit copy is
+   exactly as wide as the base word and the glyphs stay registered. */
+.sn-word-lit-inner {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* Secondary lanes arriving with the active line: fade + unfold. */
+@keyframes sn-lane-in {
+  from {
+    opacity: 0;
+    grid-template-rows: 0fr;
+  }
+  to {
+    opacity: 1;
+    grid-template-rows: 1fr;
+  }
+}
+
+/* Lanes folding away with the departing line. */
+@keyframes sn-lane-out {
+  from {
+    opacity: 1;
+    grid-template-rows: 1fr;
+  }
+  to {
+    opacity: 0;
+    grid-template-rows: 0fr;
+  }
+}
+
+.sn-lanes {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.sn-lanes-enter {
+  animation: sn-lane-in 200ms ease-in-out both;
+  overflow: hidden;
+}
+
+.sn-lanes-exit {
+  animation: sn-lane-out 200ms ease-in-out both;
+  overflow: hidden;
+}
+
+.sn-lanes-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The settled sheet arriving once: blur + fade on the way in. */
+@keyframes sn-resolve {
+  from {
+    filter: blur(4px);
+    opacity: 0.5;
+  }
+  to {
+    filter: blur(0);
+    opacity: 1;
+  }
+}
+
+.sn-resolve {
+  animation: sn-resolve 200ms ease-in-out both;
+}
+
+/* Line color/size transitions on arrival + departure (Base span). */
+.sn-line-anim {
+  transition:
+    color 200ms ease,
+    opacity 200ms ease,
+    filter 200ms ease,
+    transform 200ms ease,
+    font-size 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sn-lanes-enter,
+  .sn-lanes-exit,
+  .sn-resolve,
+  .sn-line-anim {
+    animation: none;
+    transition: none;
+  }
+}
