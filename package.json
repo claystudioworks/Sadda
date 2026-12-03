@@ -66,5 +66,9 @@
     "@pikoloo/darwin-ui": {
       "framer-motion": "$framer-motion"
     }
+  },
+  "patchedDependencies": {
+    "@bradleyhodges/sfsymbols@7.0.4": "patches/@bradleyhodges%2Fsfsymbols@7.0.4.patch",
+    "@pikoloo/darwin-ui@2.1.0": "patches/@pikoloo%2Fdarwin-ui@2.1.0.patch"
   }
 }

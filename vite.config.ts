@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { visualizer } from 'rollup-plugin-visualizer';
+import { darwinUiAlias } from './vite.aliases';
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
@@ -29,9 +30,7 @@ export default defineConfig({
   // two servers must not share (and race on) one dep-optimizer cache.
   cacheDir: path.resolve(__dirname, process.env.UI_VITE_CACHE_DIR || './node_modules/.vite'),
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: [darwinUiAlias, { find: '@', replacement: path.resolve(__dirname, './src') }],
     dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {

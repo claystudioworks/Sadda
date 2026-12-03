@@ -14,7 +14,8 @@
     "types": ["vite/client"],
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@pikoloo/darwin-ui": ["./src/lib/darwinUi.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts"]

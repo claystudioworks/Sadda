@@ -14,9 +14,7 @@ vi.mock('../../context/UserContext', () => ({
 vi.mock('./AuthLayout', () => ({
   AuthLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-// darwin-ui's barrel imports CSS at module scope, which Node cannot parse in
-// the jsdom pool. The primitives under test forward standard input props, so
-// a minimal stand-in keeps this a test of SignIn's own markup.
+// Minimal controls keep this a test of SignIn's own form markup.
 vi.mock('@pikoloo/darwin-ui', () => ({
   Button: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,

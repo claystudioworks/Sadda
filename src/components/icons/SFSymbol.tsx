@@ -151,7 +151,7 @@ import {
   sfWaveformPathEcg,
   sfXmark,
   sfXmarkCircleFill,
-} from '@bradleyhodges/sfsymbols';
+} from './sfSymbolDefinitions';
 
 /**
  * SF Symbols — every name here is an official Apple SF Symbol, rendered via the

@@ -47,6 +47,10 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@pikoloo/darwin-ui@2.1.0": "patches/@pikoloo%2Fdarwin-ui@2.1.0.patch",
+    "@bradleyhodges/sfsymbols@7.0.4": "patches/@bradleyhodges%2Fsfsymbols@7.0.4.patch",
+  },
   "overrides": {
     "@pikoloo/darwin-ui": {
       "framer-motion": "^13.5.1",

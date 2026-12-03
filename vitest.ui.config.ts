@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { darwinUiAlias } from './vite.aliases';
 
 /**
  * DOM/component tests (jsdom + Testing Library).
@@ -9,12 +10,10 @@ import react from '@vitejs/plugin-react';
  */
 export default defineConfig({
   plugins: [react()],
+  resolve: { alias: [darwinUiAlias] },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.ui.test.tsx'],
     globals: false,
-    server: {
-      deps: { inline: ['@pikoloo/darwin-ui', '@uiw/react-md-editor'] },
-    },
   },
 });
