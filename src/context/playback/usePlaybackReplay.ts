@@ -38,6 +38,8 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
   const { audioRef, setElapsedTime, setIsPlaying, syncDiscordPresence, playbackSeqRef, setLoadPhase, setPlaybackError, setStreamBadge, activeStreamRef, hasScrobbledRef, activePlaylistIdRef, activeAlbumDataRef, activeArtistNameRef, fireLastfmScrobble, trackStartTimeRef } = deps;
 
   const replayTrack = useCallback((track: Track) => {
+    const replaySeq = playbackSeqRef.current;
+    const isCurrent = () => playbackSeqRef.current === replaySeq;
     const currentSrc = audioRef.current?.src || track.audioUrl || 'resolving stream...';
     log.info(`[Track Playback] Replaying: "${track.t}" by "${track.a}" | Source Link: ${redactUrl(currentSrc)}`);
     setElapsedTime(0);
@@ -48,10 +50,10 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
     // bumps the playback seq, so the original load (if one was still
     // resolving) discards its result and will not clear the spinner itself.
     const resolveAndPlay = (reason: string) => {
-      const replaySeq = playbackSeqRef.current;
+      if (!isCurrent()) return;
       setLoadPhase('resolving');
       TauriBackendService.resolveAudioStreamOutcome(track, true).then((outcome) => {
-        if (playbackSeqRef.current !== replaySeq) return;
+        if (!isCurrent()) return;
         if (!outcome.ok || !audioRef.current) {
           log.warn(`[Track Playback] Replay (${reason}): no playable source`, {
             title: track.t,
@@ -72,11 +74,12 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
         audioRef.current.src = resolvedUrl;
         setLoadPhase('buffering');
         audioRef.current.play().then(() => {
+          if (!isCurrent()) return;
           setLoadPhase('idle');
           setIsPlaying(true);
           syncDiscordPresence(track, true, 0);
         }).catch((err) => {
-          if (err?.name === 'AbortError') return;
+          if (!isCurrent() || err?.name === 'AbortError') return;
           log.warn(`[Track Playback] Replay (${reason}) play() rejected`, {
             title: track.t,
             url: redactUrl(resolvedUrl),
@@ -89,7 +92,7 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
           setPlaybackError({ kind: 'playback-failed', trackTitle: track.t });
         });
       }).catch((err) => {
-        if (playbackSeqRef.current !== replaySeq) return;
+        if (!isCurrent()) return;
         log.error(`[Track Playback] Replay (${reason}) resolve threw`, {
           title: track.t,
           error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
@@ -101,18 +104,19 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
     };
 
     setTimeout(() => {
-      if (!audioRef.current) return;
+      if (!isCurrent() || !audioRef.current) return;
       if (audioRef.current.src) {
         audioRef.current.currentTime = 0;
         audioRef.current
           .play()
           .then(() => {
+            if (!isCurrent()) return;
             setLoadPhase('idle');
             setIsPlaying(true);
             syncDiscordPresence(track, true, 0);
           })
           .catch((err) => {
-            if (err?.name === 'AbortError' || err?.message?.includes('interrupted')) return;
+            if (!isCurrent() || err?.name === 'AbortError' || err?.message?.includes('interrupted')) return;
             log.warn('Replay play failed, re-resolving stream', err);
             resolveAndPlay('stale src');
           });

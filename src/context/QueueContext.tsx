@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Track } from '../types';
 import { dataCache } from '../utils/dataCache';
-import { createLogger } from '../utils/logger';
 import { isLegacyDemoTrack } from '../utils/legacyDemoData';
 import { PLAYER_STATE_BASE_KEY, getPlayerStateStorageKey } from '../utils/playlistStorage';
 import { useOptionalUser } from './UserContext';
@@ -11,8 +10,6 @@ import {
   QueueBridgeApi,
   PlaybackSaveSnapshot,
 } from './bridges';
-
-const log = createLogger('Player');
 
 export interface QueueValue {
   queue: Track[];
@@ -72,7 +69,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // the next mutation in the same tick always sees the latest queue/index.
   const queueRef = useRef(queue);
   const queueIndexRef = useRef(queueIndex);
-  const { commitQueue, setQueueIndex: setQueueIndexState, setQueue, addToQueue,
+  const { setQueueIndex: setQueueIndexState, setQueue, addToQueue,
     addTracksToQueue, insertNext, insertNextTracks, removeFromQueue, reorderQueue,
     applyRemoteQueueUpdate } = useMemo(() => createQueueMutations({
     queue: queueRef,
@@ -107,14 +104,13 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isQueueStateHydratedRef = useRef<boolean>(false);
   const latestSnapshotRef = useRef<PlaybackSaveSnapshot | null>(null);
   const saveStateTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hydrationSeenRef = useRef<boolean>(false);
 
-  const writePlayerState = useCallback(() => {
+  const writePlayerState = useCallback((allowEmptyQueue = false) => {
     const ownerId = activeQueueUserIdRef.current;
     const snap = latestSnapshotRef.current;
     if (!ownerId || !snap?.currentTrack) return;
     const q = queueRef.current;
-    if (q.length === 0) return;
+    if (!allowEmptyQueue && q.length === 0) return;
     try {
       localStorage.setItem(
         getPlayerStateStorageKey(ownerId),
@@ -151,30 +147,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Flush the ACTIVE account's player state immediately on close/hide.
   useEffect(() => {
-    const flushPlayerState = () => {
-      const t = latestSnapshotRef.current?.currentTrack;
-      if (!t) return;
-      const ownerId = activeQueueUserIdRef.current;
-      if (!ownerId) return;
-      try {
-        localStorage.setItem(
-          getPlayerStateStorageKey(ownerId),
-          JSON.stringify({
-            currentTrack: t,
-            queue: queueRef.current,
-            queueIndex: queueIndexRef.current,
-            volume: latestSnapshotRef.current?.volume ?? 70,
-            repeatMode: latestSnapshotRef.current?.repeatMode ?? 'off',
-            isShuffled: latestSnapshotRef.current?.isShuffled ?? false,
-            elapsedTime: latestSnapshotRef.current?.readLivePosition
-              ? latestSnapshotRef.current.readLivePosition()
-              : (latestSnapshotRef.current?.elapsedTime ?? 0),
-            durationTime: latestSnapshotRef.current?.durationTime ?? undefined,
-            isPlaying: latestSnapshotRef.current?.isPlaying ?? false,
-          })
-        );
-      } catch { }
-    };
+    const flushPlayerState = () => writePlayerState(true);
     const onVisibilityHidden = () => {
       if (document.visibilityState === 'hidden') flushPlayerState();
     };
@@ -186,7 +159,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('pagehide', flushPlayerState);
       document.removeEventListener('visibilitychange', onVisibilityHidden);
     };
-  }, []);
+  }, [writePlayerState]);
 
   // Account switch: hydrate ONLY this account's queue (migrating the legacy
   // global blob once); logout clears the queue.
@@ -213,10 +186,9 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try { dataCache.invalidate('rec_stations'); } catch { /* best-effort */ }
     try { dataCache.invalidate('stations_page'); } catch { /* best-effort */ }
     if (!userId) {
-      commitQueue([]);
+      setQueue([]);
       setQueueIndexState(0);
       isQueueStateHydratedRef.current = true;
-      hydrationSeenRef.current = true;
       return;
     }
     const sanitizeQueue = (input: unknown): Track[] => {
@@ -239,22 +211,20 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (raw) {
         const parsed = JSON.parse(raw);
         const q = sanitizeQueue(parsed?.queue);
-        commitQueue(q);
+        setQueue(q);
         const idx = typeof parsed?.queueIndex === 'number' ? parsed.queueIndex : 0;
         setQueueIndexState(q.length > 0 ? Math.min(Math.max(0, idx), q.length - 1) : 0);
       } else {
-        commitQueue([]);
+        setQueue([]);
         setQueueIndexState(0);
       }
     } catch {
-      commitQueue([]);
+      setQueue([]);
       setQueueIndexState(0);
     } finally {
       isQueueStateHydratedRef.current = true;
-      hydrationSeenRef.current = true;
     }
-     
-  }, [activeUserIdKey]);
+  }, [activeUserId, activeUserIdKey, setQueue, setQueueIndexState]);
 
   // Upward bridge: Playback reads/advances the queue without waiting on renders.
   queueBridge.current = {
@@ -264,7 +234,6 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setQueueIndex: setQueueIndexState,
     scheduleSave,
   } satisfies QueueBridgeApi;
-  void queueBridge;
 
   const queueValue = useMemo<QueueValue>(() => ({
     queue,

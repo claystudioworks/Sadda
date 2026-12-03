@@ -53,13 +53,32 @@ export function carryOverUserQueue(
 export function nextQueueIndex(
   queue: readonly Track[],
   index: number,
-  opts: { repeat: RepeatMode; shuffle: boolean; pickShuffled: () => number },
+  opts: { repeat: RepeatMode; shuffle: boolean; pickShuffled: () => number; hideExplicit?: boolean },
 ): number | null {
-  if (queue.length === 0) return null;
-  if (queue[index + 1]?.queuedByUser) return index + 1;
-  if (opts.shuffle && queue.length > 1) return opts.pickShuffled();
-  if (index + 1 < queue.length) return index + 1;
-  return opts.repeat === 'off' ? null : 0;
+  const length = queue.length;
+  if (length === 0) return null;
+  const canPlay = (i: number) => !!queue[i] && !(opts.hideExplicit && queue[i].explicit);
+
+  const next = index + 1;
+  if (queue[next]?.queuedByUser && canPlay(next)) return next;
+
+  if (opts.shuffle && length > 1) {
+    const start = opts.pickShuffled();
+    // If the shuffle pick is blocked, look for another eligible slot without
+    // silently repeating the current track.
+    for (let offset = 0; offset < length; offset++) {
+      const candidate = (start + offset) % length;
+      if (candidate !== index && canPlay(candidate)) return candidate;
+    }
+  }
+
+  // Filtering must not wrap a sequential queue when repeat is off.
+  const end = opts.repeat === 'off' ? length : next + length;
+  for (let i = next; i < end; i++) {
+    const candidate = i % length;
+    if (canPlay(candidate)) return candidate;
+  }
+  return null;
 }
 
 /** Spotify-style `restrictions`: can the Next control do anything right now? */
@@ -69,10 +88,9 @@ export function canSkipNext(
   repeat: RepeatMode,
   shuffle: boolean,
 ): boolean {
-  if (queue.length === 0) return false;
-  if (queue.length === 1) return repeat !== 'off';
-  if (shuffle || repeat !== 'off') return true;
-  return index < queue.length - 1;
+  return nextQueueIndex(queue, index, {
+    repeat, shuffle, pickShuffled: () => index === 0 ? 1 : 0,
+  }) !== null;
 }
 
 /** Seconds into a track after which Previous restarts it instead of going back. */

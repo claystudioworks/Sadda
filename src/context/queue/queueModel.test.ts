@@ -59,17 +59,33 @@ describe('carryOverUserQueue', () => {
 });
 
 describe('nextQueueIndex', () => {
-  const pick = () => 7;
+  const pick = () => 2;
   it('plays a user-queued track next, even in shuffle', () => {
     expect(nextQueueIndex([t('a'), u('q1'), t('b')], 0, { repeat: 'off', shuffle: true, pickShuffled: pick })).toBe(1);
   });
   it('uses the shuffle picker otherwise', () => {
-    expect(nextQueueIndex([t('a'), t('b'), t('c')], 0, { repeat: 'off', shuffle: true, pickShuffled: pick })).toBe(7);
+    expect(nextQueueIndex([t('a'), t('b'), t('c')], 0, { repeat: 'off', shuffle: true, pickShuffled: pick })).toBe(2);
   });
   it('stops at the end with repeat off, wraps with repeat all', () => {
     const q = [t('a'), t('b')];
     expect(nextQueueIndex(q, 1, { repeat: 'off', shuffle: false, pickShuffled: pick })).toBeNull();
     expect(nextQueueIndex(q, 1, { repeat: 'all', shuffle: false, pickShuffled: pick })).toBe(0);
+  });
+  it('does not wrap past blocked tracks with repeat off', () => {
+    const q = [t('a'), t('b'), t('c', { explicit: true })];
+    const opts = { shuffle: false, pickShuffled: pick, hideExplicit: true };
+    expect(nextQueueIndex(q, 1, { ...opts, repeat: 'off' })).toBeNull();
+    expect(nextQueueIndex(q, 1, { ...opts, repeat: 'all' })).toBe(0);
+  });
+  it('skips a blocked user-queued track and a blocked shuffle pick', () => {
+    const q = [t('a'), t('q', { queuedByUser: true, explicit: true }), t('b', { explicit: true }), t('c')];
+    const opts = { repeat: 'off', shuffle: true, pickShuffled: pick, hideExplicit: true } as const;
+    expect(nextQueueIndex(q, 0, opts)).toBe(3);
+    expect(nextQueueIndex(q.slice(0, 3), 0, opts)).toBeNull();
+  });
+  it('stops when every track is blocked, even with repeat all', () => {
+    const q = [t('a', { explicit: true }), t('b', { explicit: true })];
+    expect(nextQueueIndex(q, 0, { repeat: 'all', shuffle: false, pickShuffled: pick, hideExplicit: true })).toBeNull();
   });
 });
 

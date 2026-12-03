@@ -1,7 +1,7 @@
 // Extracted verbatim from PlaybackProvider (PlaybackContext.tsx): one slice of the
 // provider body, hook order unchanged.
 /* oxlint-disable react-hooks/exhaustive-deps */
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useEffect } from 'react';
 import { Track } from '../../types';
 import { TauriBackendService } from '../../utils/tauriBackend';
 import { type LyricsResult } from '../../services/metadata/lyrics';
@@ -14,6 +14,9 @@ import { type ActiveStream } from '../../services/audio/playbackFailure';
 import { uiBridge, queueBridge } from '../bridges';
 import { log, pickShuffledTrackIndex, rampAudioVolume, AudioLoadPhase } from './shared';
 import { applyOutputPrefs } from '../../services/audio/outputPrefs';
+import { DISPLAY_PREF_KEYS, readPref } from '../../utils/displayPrefs';
+import { useStableCallback } from '../../hooks/useStableCallback';
+import { nextQueueIndex } from '../queue/queueModel';
 
 export interface PlaybackCrossfadeDeps {
   audioRef: React.RefObject<HTMLAudioElement | null>;
@@ -40,15 +43,22 @@ export interface PlaybackCrossfadeDeps {
   recentShuffleHistoryRef: React.RefObject<string[]>;
 }
 
-export function usePlaybackCrossfade(deps: PlaybackCrossfadeDeps): { xfRef: React.RefObject<{ shadow: HTMLAudioElement; url: string; track: Track; idx: number; stream: ActiveStream; timer: ReturnType<typeof setInterval> | null; done: boolean; } | null>; suppressResolveRef: React.RefObject<boolean>; playbackSeqRef: React.RefObject<number>; bumpPlaybackSeq: () => void; cancelFade: (restoreVolume: boolean) => void; finishFade: () => void; maybeBeginFade: (el: HTMLAudioElement) => void } {
+interface Crossfade {
+  shadow: HTMLAudioElement;
+  url: string;
+  queue: Track[];
+  fromIndex: number;
+  idx: number;
+  stream: ActiveStream;
+  timer?: ReturnType<typeof setInterval>;
+}
+
+export function usePlaybackCrossfade(deps: PlaybackCrossfadeDeps) {
   const { audioRef, volumeRef, lastAdvanceSeqRef, setCurrentTrackState, setCurrentLyrics, setElapsedTime, setDurationTime, trackStartTimeRef, hasScrobbledRef, prevTrackRef, activePlayingTrackKeyRef, audioErrorRetryRef, excludedTiersRef, activeStreamRef, setIsPlaying, syncDiscordPresence, audioDspEnabled, eqState, loadPhaseRef, repeatModeRef, isShuffledRef, recentShuffleHistoryRef } = deps;
 
   // ── Crossfade / seamless overlap engine ────────────────────────────────
-  const xfRef = useRef<{
-    shadow: HTMLAudioElement; url: string; track: Track; idx: number;
-    stream: ActiveStream;
-    timer: ReturnType<typeof setInterval> | null; done: boolean;
-  } | null>(null);
+  const xfRef = useRef<Crossfade | null>(null);
+  const pendingFadeRef = useRef<symbol | null>(null);
   const suppressResolveRef = useRef(false);
 
   // Selection generation token — the "request guard" for playback.
@@ -56,15 +66,18 @@ export function usePlaybackCrossfade(deps: PlaybackCrossfadeDeps): { xfRef: Reac
   const bumpPlaybackSeq = useCallback(() => { playbackSeqRef.current += 1; }, []);
 
   const cancelFade = useCallback((restoreVolume: boolean) => {
+    pendingFadeRef.current = null;
     const f = xfRef.current;
     xfRef.current = null;
     if (!f) return;
-    try { clearInterval(f.timer ?? undefined); } catch {}
+    clearInterval(f.timer);
     try { f.shadow.pause(); f.shadow.removeAttribute('src'); f.shadow.load(); } catch {}
     if (restoreVolume && audioRef.current) {
       try { rampAudioVolume(audioRef.current, sliderToGain(volumeRef.current)); } catch {}
     }
   }, []);
+
+  useEffect(() => () => cancelFade(false), [cancelFade]);
 
   const readCrossfadeSecs = useCallback((): number => {
     try {
@@ -76,20 +89,25 @@ export function usePlaybackCrossfade(deps: PlaybackCrossfadeDeps): { xfRef: Reac
 
   const finishFade = useCallback(() => {
     const f = xfRef.current;
+    if (!f) return false;
+    const qb = queueBridge.current;
+    if (qb?.queueRef.current !== f.queue || qb.queueIndexRef.current !== f.fromIndex ||
+        repeatModeRef.current === 'one' || uiBridge.current?.sleepTimerRef.current === 'end_of_track') {
+      cancelFade(true);
+      return false;
+    }
     xfRef.current = null;
-    if (!f || f.done) return;
-    f.done = true;
-    try { clearInterval(f.timer ?? undefined); } catch {}
+    clearInterval(f.timer);
     const el = audioRef.current;
     const shadowTime = (() => { try { return f.shadow.currentTime || 0; } catch { return 0; } })();
     const g = (() => { try { return sliderToGain(volumeRef.current); } catch { return 1; } })();
     // Seam on the primary element: same buffered URL, resume where the
     // shadow is. No listener/DSP rewiring needed — everything keeps working.
-    bumpPlaybackSeq();
     lastAdvanceSeqRef.current = playbackSeqRef.current;
+    bumpPlaybackSeq();
     suppressResolveRef.current = true;
     try { f.shadow.pause(); } catch {}
-    const clean = cleanTrackMetadata(f.track);
+    const clean = cleanTrackMetadata(f.queue[f.idx]);
     queueBridge.current?.setQueueIndex(f.idx);
     setCurrentTrackState(clean);
     setCurrentLyrics(
@@ -127,28 +145,37 @@ export function usePlaybackCrossfade(deps: PlaybackCrossfadeDeps): { xfRef: Reac
         if (n1) TauriBackendService.prefetchAudioStream(n1);
       }
     } catch {}
-  }, [bumpPlaybackSeq, syncDiscordPresence]);
+    return true;
+  }, [bumpPlaybackSeq, cancelFade, syncDiscordPresence]);
 
-  const beginFade = useCallback(async (next: Track, nextIdx: number, secs: number) => {
-    if (xfRef.current) return;
+  const beginFade = useCallback(async (queue: Track[], fromIndex: number, nextIdx: number, secs: number) => {
+    const request = Symbol();
+    pendingFadeRef.current = request;
+    const seq = playbackSeqRef.current;
+    const isCurrent = () => {
+      const qb = queueBridge.current;
+      const audio = audioRef.current;
+      return pendingFadeRef.current === request && playbackSeqRef.current === seq &&
+        qb?.queueRef.current === queue && qb.queueIndexRef.current === fromIndex &&
+        audio && !audio.paused && !audio.ended;
+    };
+    let shadow: HTMLAudioElement | undefined;
     try {
-      const detailed = await TauriBackendService.resolveAudioStreamDetailed(next);
+      const detailed = await TauriBackendService.resolveAudioStreamDetailed(queue[nextIdx]);
       const url = detailed?.url;
-      if (!url || xfRef.current) return;
-      const cur = audioRef.current;
-      if (!cur || cur.paused) return;
+      if (!url || !isCurrent()) return;
       const g = sliderToGain(volumeRef.current);
-      const shadow = new Audio();
+      shadow = new Audio();
       shadow.crossOrigin = 'anonymous';
       shadow.preload = 'auto';
       shadow.src = url;
       applyOutputPrefs(shadow); // same speed + output device as the main player
       shadow.volume = 0;
-      await shadow.play().catch(() => { throw new Error('shadow play failed'); });
-      const fade = {
-        shadow, url, track: next, idx: nextIdx,
-        stream: { source: detailed.source, tier: detailed.tier } as ActiveStream,
-        timer: null as ReturnType<typeof setInterval> | null, done: false,
+      await shadow.play();
+      if (!isCurrent()) return;
+      const fade: Crossfade = {
+        shadow, url, queue, fromIndex, idx: nextIdx,
+        stream: { source: detailed.source, tier: detailed.tier },
       };
       xfRef.current = fade;
       const step = 0.1 / secs;
@@ -158,51 +185,45 @@ export function usePlaybackCrossfade(deps: PlaybackCrossfadeDeps): { xfRef: Reac
         p = Math.min(1, p + step);
         try {
           if (audioRef.current) audioRef.current.volume = g * (1 - p);
-          shadow.volume = g * p;
+          fade.shadow.volume = g * p;
         } catch {}
         if (p >= 1) finishFade();
       }, 100);
-    } catch {
-      cancelFade(true);
+    } catch (error) {
+      log.debug('Could not start crossfade', error);
+    } finally {
+      if (pendingFadeRef.current === request) pendingFadeRef.current = null;
+      if (shadow && xfRef.current?.shadow !== shadow) {
+        try { shadow.pause(); shadow.removeAttribute('src'); shadow.load(); } catch {}
+      }
     }
-  }, [cancelFade, finishFade]);
+  }, [finishFade]);
 
-  const maybeBeginFade = useCallback((el: HTMLAudioElement) => {
+  const maybeBeginFade = useStableCallback((el: HTMLAudioElement) => {
     try {
       // B10: the fade-in shadow is a raw Audio() element outside the DSP
       // graph (EQ/compressor/analyser). Fading while DSP is live would
       // audibly shift tone mid-fade — advance gaplessly instead.
       if (audioDspEnabled && eqState.enabled) return;
       const secs = readCrossfadeSecs();
-      if (secs <= 0 || xfRef.current || loadPhaseRef.current !== 'idle') return;
+      if (secs <= 0 || xfRef.current || pendingFadeRef.current || loadPhaseRef.current !== 'idle') return;
       if (!isFinite(el.duration) || el.duration <= 0) return;
       const remaining = el.duration - el.currentTime;
       if (!(remaining <= secs && remaining > 1)) return;
       const qq = queueBridge.current?.queueRef.current;
       const idx = queueBridge.current?.queueIndexRef.current ?? 0;
-      if (!qq || qq.length === 0) return;
-      if (repeatModeRef.current === 'one') return;
-      let nextIdx = (idx + 1) % qq.length;
-      if (repeatModeRef.current === 'off' && idx === qq.length - 1) return;
-      if (isShuffledRef.current && qq.length > 1) {
-        nextIdx = pickShuffledTrackIndex(qq, idx, recentShuffleHistoryRef.current, uiBridge.current?.shuffleStyleRef.current ?? 'fewer-repeats');
-      }
-      // Explicit filter applies to auto-advance targets too.
-      let hideExp = false;
-      try { hideExp = localStorage.getItem('sadda_hide_explicit') === 'true'; } catch {}
-      if (hideExp) {
-        let guarded = nextIdx;
-        for (let n = 0; n < qq.length; n++) {
-          if (!qq[guarded]?.explicit) break;
-          guarded = (guarded + 1) % qq.length;
-        }
-        nextIdx = guarded;
-      }
-      const next = qq[nextIdx];
-      if (!next) return;
-      void beginFade(next, nextIdx, secs);
+      const repeat = repeatModeRef.current;
+      if (!qq || repeat === 'one' || uiBridge.current?.sleepTimerRef.current === 'end_of_track') return;
+      const next = nextQueueIndex(qq, idx, {
+        repeat,
+        shuffle: isShuffledRef.current,
+        hideExplicit: readPref(DISPLAY_PREF_KEYS.hideExplicit, 'false') === 'true',
+        pickShuffled: () => pickShuffledTrackIndex(qq, idx, recentShuffleHistoryRef.current,
+          uiBridge.current?.shuffleStyleRef.current ?? 'fewer-repeats'),
+      });
+      if (next !== null && next !== idx) void beginFade(qq, idx, next, secs);
     } catch { /* never break playback */ }
-  }, [beginFade, readCrossfadeSecs, audioDspEnabled, eqState.enabled]);
+  });
 
-  return { xfRef, suppressResolveRef, playbackSeqRef, bumpPlaybackSeq, cancelFade, finishFade, maybeBeginFade };
+  return { suppressResolveRef, playbackSeqRef, bumpPlaybackSeq, cancelFade, finishFade, maybeBeginFade };
 }

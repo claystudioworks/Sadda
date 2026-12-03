@@ -29,6 +29,18 @@ describe('queue edits before the next render', () => {
     expect(queue.publishQueue).toHaveBeenLastCalledWith(queue.queue.current);
   });
 
+  it('gives each local insertion a new slot even when queuing an existing row', () => {
+    const queue = queueHarness();
+    queue.setQueue([track('a')]);
+    const [original] = queue.queue.current;
+    queue.addToQueue(original);
+    queue.insertNext(original);
+    expect(new Set(queue.queue.current.map((item) => item.queueSlotId)).size).toBe(3);
+    queue.removeFromQueue(queue.queue.current[1].queueSlotId!);
+    expect(queue.ids()).toEqual(['a', 'a']);
+    expect(queue.queue.current[0]).toBe(original);
+  });
+
   it('applies two removals using the latest queue and index', () => {
     const queue = queueHarness();
     queue.addTracksToQueue([track('a'), track('b'), track('c')]);

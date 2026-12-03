@@ -15,6 +15,8 @@ import { uiBridge, queueBridge } from '../bridges';
 import { log, MEDIA_ERROR_KINDS, isPlayEarned, pickShuffledTrackIndex, rampAudioVolume, AudioLoadPhase, PlaybackError } from './shared';
 import { anchorFromMedia, publishPosition } from './positionClock';
 import { registerMediaElement } from '../../services/audio/outputPrefs';
+import { DISPLAY_PREF_KEYS, readPref } from '../../utils/displayPrefs';
+import { nextQueueIndex } from '../queue/queueModel';
 import { spotifyNativeControl } from '../../utils/backend/spotify';
 import { isTauriEnvironment } from '../../utils/tauriBackend';
 
@@ -43,11 +45,9 @@ export interface PlaybackAudioElementDeps {
   setDurationTime: (value: React.SetStateAction<number>) => void;
   pendingSeekRef: React.RefObject<{ trackKey: string; position: number; } | null>;
   syncDiscordPresence: (track?: Track | null, playing?: boolean, positionSec?: number, durSec?: number) => void;
-  xfRef: React.RefObject<{ shadow: HTMLAudioElement; url: string; track: Track; idx: number; stream: ActiveStream; timer: ReturnType<typeof setInterval> | null; done: boolean; } | null>;
   lastAdvanceSeqRef: React.RefObject<number>;
-  finishFade: () => void;
+  finishFade: () => boolean;
   repeatModeRef: React.RefObject<'off' | 'all' | 'one'>;
-  replayTrack: (track: Track) => void;
   isShuffledRef: React.RefObject<boolean>;
   recentShuffleHistoryRef: React.RefObject<string[]>;
   playTrack: (track: Track, newQueue?: Track[], index?: number) => void;
@@ -58,7 +58,7 @@ export interface PlaybackAudioElementDeps {
 }
 
 export function usePlaybackAudioElement(deps: PlaybackAudioElementDeps): void {
-  const { audioRef, currentTrackRef, consecutiveFailuresRef, audioErrorRetryRef, excludedTiersRef, setLoadPhase, setIsPlaying, setPlaybackError, isPlayingRef, controlsRef, activeStreamRef, playbackSeqRef, setStreamBadge, loadWatchdogTimeoutRef, loadPhaseRef, setElapsedTime, setElapsedTimeTick, hasScrobbledRef, recordTrackPlayAndScrobble, maybeBeginFade, setDurationTime, pendingSeekRef, syncDiscordPresence, xfRef, lastAdvanceSeqRef, finishFade, repeatModeRef, replayTrack, isShuffledRef, recentShuffleHistoryRef, playTrack, loadWatchdogRef, isPlaying, currentTrack, volume } = deps;
+  const { audioRef, currentTrackRef, consecutiveFailuresRef, audioErrorRetryRef, excludedTiersRef, setLoadPhase, setIsPlaying, setPlaybackError, isPlayingRef, controlsRef, activeStreamRef, playbackSeqRef, setStreamBadge, loadWatchdogTimeoutRef, loadPhaseRef, setElapsedTime, setElapsedTimeTick, hasScrobbledRef, recordTrackPlayAndScrobble, maybeBeginFade, setDurationTime, pendingSeekRef, syncDiscordPresence, lastAdvanceSeqRef, finishFade, repeatModeRef, isShuffledRef, recentShuffleHistoryRef, playTrack, loadWatchdogRef, isPlaying, currentTrack, volume } = deps;
 
   useEffect(() => {
     if (!isTauriEnvironment()) return;
@@ -420,29 +420,13 @@ export function usePlaybackAudioElement(deps: PlaybackAudioElementDeps): void {
     };
 
     const handleEnded = (event: Event) => {
-      if (activeStreamRef.current?.source === 'spotify' && event.isTrusted) return;
-      // Crossfade seam: a fade already moved playback to the next track.
-      if (xfRef.current) {
-        const entrySeq0 = playbackSeqRef.current;
-        lastAdvanceSeqRef.current = entrySeq0;
-        finishFade();
-        return;
-      }
+      if (event.isTrusted && (activeStreamRef.current?.source === 'spotify' || !audio.ended)) return;
+      // A prepared crossfade can take over; otherwise advance normally.
+      if (finishFade()) return;
       const entrySeq = playbackSeqRef.current;
       if (lastAdvanceSeqRef.current === entrySeq) return;
       lastAdvanceSeqRef.current = entrySeq;
-      const hideExplicit = localStorage.getItem('sadda_hide_explicit') === 'true';
-      const isBlocked = (t?: Track | null) => hideExplicit && !!t?.explicit;
-      const skipBlocked = (from: number, dir: 1 | -1, qq: Track[]): number => {
-        if (!hideExplicit || qq.length === 0) return from;
-        let i = from;
-        for (let n = 0; n < qq.length; n++) {
-          if (!isBlocked(qq[i])) return i;
-          i = (i + dir + qq.length) % qq.length;
-        }
-        return from;
-      };
-      // 0. Sleep Timer Check
+      // Stop before selecting a successor when the sleep timer is armed.
       if (uiBridge.current && uiBridge.current.sleepTimerRef.current === 'end_of_track') {
         uiBridge.current.setSleepTimerState(null);
         setIsPlaying(false);
@@ -464,84 +448,31 @@ export function usePlaybackAudioElement(deps: PlaybackAudioElementDeps): void {
       const q = queueBridge.current?.queueRef.current ?? [];
       const idx = queueBridge.current?.queueIndexRef.current ?? 0;
 
-      // 1. Repeat Single Track Mode
+      const hideExplicit = readPref(DISPLAY_PREF_KEYS.hideExplicit, 'false') === 'true';
       if (mode === 'one' && curTrack) {
-        if (isBlocked(curTrack)) {
-          setIsPlaying(false);
-          setElapsedTime(0);
+        // Use the ordinary replay path so each loop gets a fresh playback sequence.
+        if (!hideExplicit || !curTrack.explicit) {
+          playTrack(curTrack);
           return;
         }
-        if (activeStreamRef.current?.source === 'spotify') {
-          void spotifyNativeControl('seek', 0).then(() => spotifyNativeControl('resume'));
-        } else {
-          replayTrack(curTrack);
-        }
-        return;
-      }
-
-      // 2. User queue (Add to queue / Play next) plays before the context
-      // resumes, shuffle or not (Spotify user-queue semantics).
-      const queuedIdx = idx + 1;
-      if (q[queuedIdx]?.queuedByUser && !isBlocked(q[queuedIdx])) {
-        queueBridge.current?.setQueueIndex(queuedIdx);
-        playTrack(q[queuedIdx], q, queuedIdx);
-        return;
-      }
-
-      // 3. Shuffle Mode
-      if (isShuffledRef.current && q.length > 1) {
-        const randIdx = pickShuffledTrackIndex(
-          q,
-          idx,
-          recentShuffleHistoryRef.current,
-          uiBridge.current?.shuffleStyleRef.current ?? 'fewer-repeats'
-        );
-        const playIdx = skipBlocked(randIdx, 1, q);
-        if (isBlocked(q[playIdx])) {
-          setIsPlaying(false);
-          setElapsedTime(0);
+      } else {
+        const next = nextQueueIndex(q, idx, {
+          repeat: mode,
+          shuffle: isShuffledRef.current,
+          hideExplicit,
+          pickShuffled: () => pickShuffledTrackIndex(q, idx, recentShuffleHistoryRef.current,
+            uiBridge.current?.shuffleStyleRef.current ?? 'fewer-repeats'),
+        });
+        if (next !== null) {
+          playTrack(q[next], undefined, next);
           return;
         }
-        queueBridge.current?.setQueueIndex(playIdx);
-        playTrack(q[playIdx], q, playIdx);
-        return;
       }
 
-      // 4. Repeat Off at end of Queue
-      if (mode === 'off' && idx === q.length - 1) {
-        setIsPlaying(false);
-        setElapsedTime(0);
-        if (activeStreamRef.current?.source === 'spotify') void spotifyNativeControl('stop');
-        if (audioRef.current) {
-          audioRef.current.currentTime = 0;
-        }
-        return;
-      }
-
-      // 5. Repeat All or next track in Queue
-      if (q.length > 0) {
-        const nextIdx = skipBlocked((idx + 1) % q.length, 1, q);
-        if (isBlocked(q[nextIdx])) {
-          setIsPlaying(false);
-          setElapsedTime(0);
-          return;
-        }
-        if (nextIdx === idx && curTrack) {
-          if (isBlocked(curTrack)) {
-            setIsPlaying(false);
-            setElapsedTime(0);
-            return;
-          }
-          if (activeStreamRef.current?.source === 'spotify') {
-            void spotifyNativeControl('seek', 0).then(() => spotifyNativeControl('resume'));
-          } else {
-            replayTrack(curTrack);
-          }
-        } else {
-          queueBridge.current?.setQueueIndex(nextIdx);
-          playTrack(q[nextIdx], q, nextIdx);
-        }
-      }
+      setIsPlaying(false);
+      setElapsedTime(0);
+      if (activeStreamRef.current?.source === 'spotify') void spotifyNativeControl('stop');
+      else audio.currentTime = 0;
     };
 
     // Safety net for the spinner: once audio is actually playing, nothing is

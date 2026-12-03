@@ -31,11 +31,11 @@ export function createQueueMutations(options: {
     commitQueue(next.map((track) => track.queueSlotId ? track : { ...track, queueSlotId: createSlotId() }));
   };
   const insert = (tracks: Track[], playNext: boolean) => {
-    if (!tracks?.length) return;
+    if (tracks.length === 0) return;
     const prev = queue.current;
     const at = playNext ? Math.min(prev.length, Math.max(0, index.current + 1)) : userQueueInsertIndex(prev, index.current);
     const slotted = tracks.map((track) => ({
-      ...track, id: track.id || createTrackId(), queueSlotId: track.queueSlotId || createSlotId(), queuedByUser: true,
+      ...track, id: track.id || createTrackId(), queueSlotId: createSlotId(), queuedByUser: true,
     }));
     const next = [...prev];
     next.splice(at, 0, ...slotted);
@@ -43,10 +43,9 @@ export function createQueueMutations(options: {
     onChange({ type: 'insert', tracks: slotted, at });
   };
   return {
-    commitQueue,
     setQueue,
     setQueueIndex,
-    applyRemoteQueueUpdate: (update: (prev: Track[]) => Track[]) => setQueue(update),
+    applyRemoteQueueUpdate: setQueue,
     addToQueue: (track: Track) => insert([track], false),
     addTracksToQueue: (tracks: Track[]) => insert(tracks, false),
     insertNext: (track: Track) => insert([track], true),

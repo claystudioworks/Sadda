@@ -54,37 +54,37 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
     // A new context (album, playlist, radio…) keeps the user's upcoming
     // queued tracks right after the new starting track (Spotify user queue).
     // Navigating within the current queue passes the same queue: no-op.
-    let contextQueue = newQueue;
-    if (newQueue && qb && !isSameQueue(newQueue, qb.queueRef.current)) {
-      contextQueue = carryOverUserQueue(qb.queueRef.current, qb.queueIndexRef.current, newQueue, index ?? 0);
+    const selectedIndex = index ?? (newQueue ? 0 : undefined);
+    if (qb) {
+      if (newQueue && newQueue !== qb.queueRef.current) {
+        const currentQueue = qb.queueRef.current;
+        const contextQueue = isSameQueue(newQueue, currentQueue)
+          ? newQueue // Same slots, but callers (e.g. Jam) may supply refreshed metadata.
+          : carryOverUserQueue(currentQueue, qb.queueIndexRef.current, newQueue, selectedIndex ?? 0);
+        qb.setQueue(contextQueue.map(cleanTrackMetadata));
+      }
+      if (selectedIndex !== undefined) {
+        qb.setQueueIndex(selectedIndex);
+        const queue = qb.queueRef.current;
+        for (let offset = 1; offset <= 2 && offset < queue.length; offset++) {
+          const next = queue[(selectedIndex + offset) % queue.length];
+          if (next) TauriBackendService.prefetchAudioStream(next);
+        }
+      }
     }
-    const cleanQueue = contextQueue ? contextQueue.map(cleanTrackMetadata) : undefined;
     log.info('Play track', {
       title: cleanTrack.t,
       artist: cleanTrack.a,
-      newQueueSize: cleanQueue?.length ?? qb?.queueRef.current.length ?? 0,
-      index: index ?? qb?.queueIndexRef.current ?? 0,
+      newQueueSize: qb?.queueRef.current.length ?? 0,
+      index: qb?.queueIndexRef.current ?? 0,
     });
-    if (cleanQueue) {
-      qb?.setQueue(cleanQueue);
-      qb?.setQueueIndex(index ?? 0);
-      if (cleanQueue.length > 1) {
-        const startIdx = index ?? 0;
-        const nextTrack1 = cleanQueue[(startIdx + 1) % cleanQueue.length];
-        const nextTrack2 = cleanQueue[(startIdx + 2) % cleanQueue.length];
-        if (nextTrack1) TauriBackendService.prefetchAudioStream(nextTrack1);
-        if (nextTrack2 && cleanQueue.length > 2) TauriBackendService.prefetchAudioStream(nextTrack2);
-      }
-    }
 
-    // Check exact identity: match ID if present, otherwise compare normalized title & artist
-    const isSameTrack = currentTrack && (
-      (currentTrack.id && cleanTrack.id)
-        ? currentTrack.id === cleanTrack.id
-        : (
-            trackNameKey(currentTrack) === trackNameKey(cleanTrack) &&
-            (index === undefined || index === qb?.queueIndexRef.current)
-          )
+    // Read the active track at event time (including from the audio listener).
+    const activeTrack = currentTrackRef.current;
+    const isSameTrack = activeTrack && (
+      (activeTrack.id && cleanTrack.id)
+        ? activeTrack.id === cleanTrack.id
+        : trackNameKey(activeTrack) === trackNameKey(cleanTrack)
     );
 
     if (isSameTrack) {
@@ -127,7 +127,7 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
     recentShuffleHistoryRef.current = [...recentShuffleHistoryRef.current.slice(-30), trackKey];
 
     syncDiscordPresence(track, true, 0);
-  }, [bumpPlaybackSeq, cancelFade, currentTrack, replayTrack, setLoadPhase, syncDiscordPresence]);
+  }, [bumpPlaybackSeq, cancelFade, replayTrack, setLoadPhase, syncDiscordPresence]);
 
   const startTrackRadio = useCallback(async (track: Track) => {
     const clean = cleanTrackMetadata(track);
@@ -270,7 +270,6 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
     const qb = queueBridge.current;
     const queue = qb?.queueRef.current ?? [];
     if (queue.length === 0) return;
-    cancelFade(true);
     const entrySeq = playbackSeqRef.current;
     if (lastAdvanceSeqRef.current === entrySeq) {
       return;
@@ -296,19 +295,18 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
       return;
     }
     log.info('Next track', { from: queueIndex, to: nextIdx, shuffle: isShuffledRef.current, userQueued: !!queue[nextIdx]?.queuedByUser });
-    qb?.setQueueIndex(nextIdx);
-    playTrack(queue[nextIdx], queue, nextIdx);
-  }, [cancelFade, playTrack]);
+    playTrack(queue[nextIdx], undefined, nextIdx);
+  }, [playTrack]);
 
   const prevTrack = useCallback(() => {
     const qb = queueBridge.current;
     const queue = qb?.queueRef.current ?? [];
     if (queue.length === 0) return;
-    cancelFade(true);
     const queueIndex = qb?.queueIndexRef.current ?? 0;
     // Spotify rule: Previous restarts the current track once you're a few
     // seconds in, or when there's nothing before it.
     if (audioRef.current && currentTrackRef.current && shouldRestartOnPrevious(getLivePosition(), queueIndex, repeatModeRef.current, isShuffledRef.current)) {
+      cancelFade(true);
       log.info('Previous track: restarting current track', { index: queueIndex });
       if (activeStreamRef.current?.source === 'spotify') void spotifyNativeControl('seek', 0);
       else audioRef.current.currentTime = 0;
@@ -326,14 +324,12 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
         uiBridge.current?.shuffleStyleRef.current ?? 'fewer-repeats'
       );
       log.info('Previous track', { from: queueIndex, to: randIdx, shuffle: true, style: uiBridge.current?.shuffleStyleRef.current ?? 'fewer-repeats' });
-      qb?.setQueueIndex(randIdx);
-      playTrack(queue[randIdx], queue, randIdx);
+      playTrack(queue[randIdx], undefined, randIdx);
       return;
     }
     const prevIdx = (queueIndex - 1 + queue.length) % queue.length;
     log.info('Previous track', { from: queueIndex, to: prevIdx, shuffle: false });
-    qb?.setQueueIndex(prevIdx);
-    playTrack(queue[prevIdx], queue, prevIdx);
+    playTrack(queue[prevIdx], undefined, prevIdx);
   }, [cancelFade, playTrack]);
 
   const seekTrack = useCallback((seconds: number) => {
