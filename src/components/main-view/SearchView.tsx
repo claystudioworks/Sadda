@@ -346,7 +346,7 @@ type MixedSearchResult =
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                           {/* Top Result Hero Card (Col 5) */}
                           <div className="lg:col-span-5 flex flex-col">
-                            <h3 className="text-sm font-semibold mb-3 font-special text-ink-muted">
+                            <h3 className="text-lg font-semibold mb-3 font-special text-ink">
                               {language === 'ar' ? 'أفضل نتيجة' : 'Top result'}
                             </h3>
                             <div
@@ -388,7 +388,7 @@ type MixedSearchResult =
                                     {topResult.type === 'track' ? topResult.item.t : topResult.type === 'playlist' ? topResult.item.title : topResult.item.name}
                                   </h4>
                                   <p className="text-xs truncate flex items-center gap-2 text-ink-muted">
-                                    <span className="font-semibold px-2 py-0.5 rounded text-3xs bg-surface-hover text-primary">
+                                    <span className="font-semibold px-2 py-0.5 rounded text-2xs bg-surface-hover text-primary">
                                       {topResult.type === 'artist' ? 'Artist' : topResult.type === 'album' ? 'Album' : topResult.type === 'playlist' ? 'Playlist' : 'Song'}
                                     </span>
                                     {topResult.type === 'track' && <span className="truncate">• {topResult.item.a}</span>}
@@ -460,7 +460,7 @@ type MixedSearchResult =
                           {/* Songs Quick List (Col 7) */}
                           <div className="lg:col-span-7 flex flex-col">
                             <div className="flex items-center justify-between mb-3">
-                              <h3 className="text-sm font-semibold font-special text-ink-muted">
+                              <h3 className="text-lg font-semibold font-special text-ink">
                                 {language === 'ar' ? 'الأغاني' : 'Songs'}
                               </h3>
                               {searchResults.length > 4 && (
@@ -659,7 +659,7 @@ type MixedSearchResult =
                                         return (
                                           <span
                                             key={sIdx}
-                                            className="text-4xs font-semibold px-1.5 py-0.5 rounded capitalize"
+                                            className="text-2xs font-semibold px-1.5 py-0.5 rounded capitalize"
                                             style={{ background: badgeBg, color: badgeCol }}
                                             title={`Stream source: ${stream.platform}`}
                                           >
@@ -673,7 +673,7 @@ type MixedSearchResult =
                                       const source = getTrackSource(tr);
                                       return (
                                         <span
-                                          className="text-3xs font-semibold px-2 py-0.5 rounded-control shrink-0 tracking-wide"
+                                          className="text-2xs font-semibold px-2 py-0.5 rounded-control shrink-0 tracking-wide"
                                           style={{ background: source.bgColor, color: source.color }}
                                         >
                                           {getSourceBadgeLabel(tr)}
@@ -827,7 +827,7 @@ type MixedSearchResult =
                                   const source = getTrackSource(tr);
                                   return (
                                     <span
-                                      className="text-3xs font-semibold px-2 py-0.5 rounded-control shrink-0 tracking-wide"
+                                      className="text-2xs font-semibold px-2 py-0.5 rounded-control shrink-0 tracking-wide"
                                       style={{ background: source.bgColor, color: source.color }}
                                     >
                                       {getSourceBadgeLabel(tr)}

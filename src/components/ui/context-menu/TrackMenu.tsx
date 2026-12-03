@@ -167,7 +167,7 @@ export const TrackMenu: React.FC<TrackMenuProps> = ({ menu, onClose, showPlaylis
                     <ContextMenuItem
                       icon={
                         <SFSymbol
-                          name={isLiked ? 'heart.fill' : 'heart'}
+                          name="liked-songs-star"
                           className={cn('w-4 h-4', isLiked ? 'text-primary' : 'text-ink-muted')}
                         />
                       }

@@ -16,6 +16,8 @@ import { BugReportModal } from '../../BugReportModal';
 import { AppearanceDialog } from './AppearanceDialog';
 import { PlaybackOutputSettings } from './PlaybackOutputSettings';
 import { SettingsRange, SettingsSelect } from './SettingsControls';
+import { readFullscreenLyricsLayout } from '../../../utils/displayPrefs';
+import { StorageKeys } from '../../../storage/storageKeys';
 import { releasesUrl, sourceUrl } from '../../../config/releaseLinks';
 import { NormalizationLevel, loadNormalizationLevel, saveNormalizationLevel } from '../../../lib/loudness';
 
@@ -93,6 +95,7 @@ export const AccountTab: React.FC = () => {
   const [visualizerAbsolute, setVisualizerAbsolute] = useState(() => { try { return localStorage.getItem('sadda_visualizer_absolute') === 'true'; } catch { return false; } });
   const [fsAutohide, setFsAutohide] = useState(() => { try { return localStorage.getItem('sadda_fullscreen_autohide') || 'automatic'; } catch { return 'automatic'; } });
   const [fsLyricsScale, setFsLyricsScale] = useState(() => { try { return parseFloat(localStorage.getItem('sadda_fullscreen_lyrics_scale') || '1') || 1; } catch { return 1; } });
+  const [fsLyricsLayout, setFsLyricsLayout] = useState(readFullscreenLyricsLayout);
   const [karaokeOn, setKaraokeOn] = useState(() => { try { return localStorage.getItem('sadda_karaoke_lyrics') !== 'false'; } catch { return true; } });
   const [appVersion, setAppVersion] = useState('');
   useEffect(() => {
@@ -429,6 +432,21 @@ export const AccountTab: React.FC = () => {
               </div>
               <SettingsRange aria-label={language === 'ar' ? 'حجم كلمات الأغاني في وضع ملء الشاشة' : 'Fullscreen lyrics size'} min={0.8} max={1.35} step={0.05} value={fsLyricsScale} onChange={(e) => { const v = parseFloat(e.target.value); setFsLyricsScale(v); persistPref('sadda_fullscreen_lyrics_scale', String(v)); applyPrefs(); }} />
             </div>
+            <div className="panel-header">
+              <h3 className="font-medium text-sm">{language === 'ar' ? 'تخطيط الكلمات في ملء الشاشة' : 'Fullscreen lyrics layout'}</h3>
+              <SettingsSelect
+                aria-label={language === 'ar' ? 'تخطيط الكلمات في ملء الشاشة' : 'Fullscreen lyrics layout'}
+                value={fsLyricsLayout}
+                onChange={(event) => {
+                  const layout = event.target.value === 'focused' ? 'focused' : 'classic';
+                  setFsLyricsLayout(layout);
+                  persistPref(StorageKeys.FULLSCREEN_LYRICS_LAYOUT, layout);
+                }}
+              >
+                <option value="classic">{language === 'ar' ? 'كلاسيكي' : 'Classic'}</option>
+                <option value="focused">{language === 'ar' ? 'التركيز على الكلمات' : 'Focused'}</option>
+              </SettingsSelect>
+            </div>
             <div className="flex items-center justify-between pt-1">
               <div>
                 <h3 className="font-medium text-sm">{language === 'ar' ? 'كلمات كاريوكي' : 'Karaoke lyrics'}</h3>
@@ -487,26 +505,6 @@ export const AccountTab: React.FC = () => {
               />
             </div>
 
-            {/* Replay Intro Animation */}
-            <div className="flex items-center justify-between pt-4 border-t border-tint">
-              <div>
-                <h3 className="font-medium text-sm">
-                  {language === 'ar' ? 'معاينة شاشة الترحيب (Hello)' : 'Opening animation'}
-                </h3>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  localStorage.removeItem('sadda_boot_intro_seen');
-                  window.location.reload();
-                }}
-                className="!text-xs"
-              >
-                {language === 'ar' ? 'إعادة التشغيل' : 'Replay'}
-              </Button>
-            </div>
           </div>
 
 
@@ -766,7 +764,7 @@ export const AccountTab: React.FC = () => {
                   resetOnboarding();
                 }}
               >
-                {language === 'ar' ? 'إعادة الإعداد الأولي' : 'Re-run Onboarding Flow'}
+                {language === 'ar' ? 'إعداد الملف الشخصي' : 'Set up your profile'}
               </Button>
               <Button
                 variant="secondary"

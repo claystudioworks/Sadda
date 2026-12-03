@@ -45,15 +45,16 @@ const IconNew = makeSfIcon('star.square.fill');
 const IconRadio = makeSfIcon('dot.radiowaves.left.and.right');
 const IconPodcasts = makeSfIcon('mic.fill');
 const IconLibrary = makeSfIcon('square.stack.fill');
-const IconFavoriteSongs = makeSfIcon('heart.fill');
+const IconFavoriteSongs = makeSfIcon('liked-songs-star');
 const IconArtists = makeSfIcon('star.fill');
 const IconSongs = makeSfIcon('music.note');
 const IconGenres = makeSfIcon('square.grid.3x3');
 const IconSubsonic = makeSfIcon('cloud.fill');
 const IconNewPlaylist = makeSfIcon('text.badge.plus');
 const IconNewFolder = ({ className }: { className?: string }) => (
-  <SFSymbol name="folder.badge.plus" className={`${className || ''} scale-150`} />
+  <SFSymbol name="folder.badge.plus" className={`${className || ''} size-5!`} />
 );
+const IconCompilations = makeSfIcon('folder.badge.person.crop');
 const IconFolderClosed = makeSfIcon('folder.fill');
 const IconFolderOpen = makeSfIcon('folder');
 const IconPlaylist = makeSfIcon('music.note.list');
@@ -359,9 +360,12 @@ export const Sidebar: React.FC = () => {
     for (const folder of folders) {
       const title = isRtl && folder.titleAr ? folder.titleAr : folder.title;
       const collapsed = collapsedFolderIds.includes(folder.id);
+      const folderIcon = folder.title.trim().toLowerCase() === 'compilations'
+        ? IconCompilations
+        : collapsed ? IconFolderClosed : IconFolderOpen;
       list.push({
         label: title,
-        icon: collapsed ? IconFolderClosed : IconFolderOpen,
+        icon: folderIcon,
         onClick: handleFolderRowClick(folder.id),
         kind: 'folder',
         playlistId: folder.id,

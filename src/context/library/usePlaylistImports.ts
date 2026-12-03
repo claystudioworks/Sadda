@@ -22,20 +22,21 @@ import { createLogger } from '../../utils/logger';
 const log = createLogger('Library');
 
 export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bulkCreatePlaylists, getOrCreateFolder, setCachedPlaylistArtwork, removeCachedPlaylistArtwork }: { playlists: LibraryValue['playlists']; setPlaylists: React.Dispatch<React.SetStateAction<LibraryValue['playlists']>>; createPlaylist: LibraryValue['createPlaylist']; bulkCreatePlaylists: LibraryValue['bulkCreatePlaylists']; getOrCreateFolder: LibraryValue['getOrCreateFolder']; setCachedPlaylistArtwork: (playlistId: string, coverUrl: string) => void; removeCachedPlaylistArtwork: (playlistId: string) => void }) {
-  const { setCurrentView, setActivePlaylistId, activePlaylistId } = useNavigation();
-  const importSoundCloudPlaylist = useCallback(async (url: string): Promise<boolean> => {
+  const { setCurrentView, setActivePlaylistId, activePlaylistId, openPlaylist } = useNavigation();
+  const importSoundCloudPlaylist = useCallback(async (url: string, openAfterImport = false): Promise<boolean> => {
     log.info('Importing SoundCloud playlist', { url });
     try {
       const scData = await SoundCloudService.resolveSoundCloudLink(url);
       if (scData && scData.tracks.length > 0) {
         const scFolderId = getOrCreateFolder('SoundCloud', 'ساوند كلاود');
-        createPlaylist({
+        const playlistId = createPlaylist({
           title: scData.title,
           desc: scData.description || 'Imported from SoundCloud',
           coverUrl: scData.artwork_url || '',
           initialCustomTracks: scData.tracks,
           folderId: scFolderId,
         });
+        if (openAfterImport) openPlaylist(playlistId);
         log.info('SoundCloud playlist import succeeded', { url, result: true, folderId: scFolderId });
         return true;
       }
@@ -44,19 +45,20 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
     }
     log.info('SoundCloud playlist import failed', { url, result: false });
     return false;
-  }, [getOrCreateFolder, createPlaylist]);
+  }, [getOrCreateFolder, createPlaylist, openPlaylist]);
 
-  const importYouTubePlaylist = useCallback(async (url: string): Promise<boolean> => {
+  const importYouTubePlaylist = useCallback(async (url: string, openAfterImport = false): Promise<boolean> => {
     log.info('Importing YouTube playlist', { url });
     try {
       const ytData = await YouTubeService.resolveYouTubeLink(url);
       if (ytData && ytData.tracks.length > 0) {
-        createPlaylist({
+        const playlistId = createPlaylist({
           title: ytData.title,
           desc: ytData.description || 'Imported from YouTube Music',
           coverUrl: ytData.artwork_url || '',
           initialCustomTracks: ytData.tracks
         });
+        if (openAfterImport) openPlaylist(playlistId);
         log.info('YouTube playlist import succeeded', { url, result: true });
         return true;
       }
@@ -65,9 +67,9 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
     }
     log.info('YouTube playlist import failed', { url, result: false });
     return false;
-  }, [createPlaylist]);
+  }, [createPlaylist, openPlaylist]);
 
-  const importSpotifyPlaylist = useCallback(async (url: string): Promise<boolean> => {
+  const importSpotifyPlaylist = useCallback(async (url: string, openAfterImport = false): Promise<boolean> => {
     log.info('Importing Spotify link (track, playlist, user, or album)', { url });
     try {
       const trimmedUrl = url.trim();
@@ -92,6 +94,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
           }
           if (toCreate.length > 0) {
             bulkCreatePlaylists(toCreate, spotifyFolderId);
+            if (openAfterImport) setCurrentView('library');
             return true;
           }
         }
@@ -144,13 +147,14 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
         const trackFallbackCover = (isTrack || isAlbum) ? coverUrl : undefined;
         const enrichedTracks = await enrichTracksWithArtwork(cleanedTracks, trackFallbackCover);
 
-        createPlaylist({
+        const playlistId = createPlaylist({
           title,
           desc,
           coverUrl,
           initialCustomTracks: enrichedTracks,
           folderId: spotifyFolderId,
         });
+        if (openAfterImport) openPlaylist(playlistId);
 
         log.info('Spotify import succeeded', { url: trimmedUrl, title, count: spTracks.length, coverUrl, folderId: spotifyFolderId });
         return true;
@@ -160,7 +164,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
     }
     log.info('Spotify import failed', { url });
     return false;
-  }, [getOrCreateFolder, createPlaylist, bulkCreatePlaylists]);
+  }, [getOrCreateFolder, createPlaylist, bulkCreatePlaylists, openPlaylist, setCurrentView]);
 
   const updatePlaylist = useCallback((id: string, updates: Partial<Playlist>) => {
     if (updates.coverUrl) {

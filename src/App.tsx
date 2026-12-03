@@ -30,7 +30,6 @@ import { AppToast } from './components/AppToast';
 import { AccessDeniedScreen } from './components/security/AccessDeniedScreen';
 import { isTauriEnvironment } from './utils/tauriBackend';
 import { motion } from 'framer-motion';
-import { AppleAppIntro } from './components/ui/AppleAppIntro';
 import { SelectionProvider } from './context/SelectionContext';
 import { AppDndProvider } from './components/dnd/DndProvider';
 const AddToPlaylistPalette = React.lazy(() =>
@@ -282,21 +281,6 @@ const GlobalShortcuts: React.FC = () => {
 };
 
 const ApplicationContent: React.FC = () => {
-  const [showIntro, setShowIntro] = React.useState<boolean>(() => {
-    try {
-      return localStorage.getItem('sadda_boot_intro_seen') !== 'true';
-    } catch {
-      return true;
-    }
-  });
-
-  const handleIntroComplete = React.useCallback(() => {
-    setShowIntro(false);
-    try {
-      localStorage.setItem('sadda_boot_intro_seen', 'true');
-    } catch { }
-  }, []);
-
   const { isAccessBlocked } = useSecurity();
   const {
     language,
@@ -455,16 +439,6 @@ const ApplicationContent: React.FC = () => {
   }, []);
 
 
-  // 0. FIRST BOOT / OPEN INTRO ANIMATION: Shown on opening the app before sign-in, onboarding, or player shell
-  if (showIntro) {
-    return (
-      <AppleAppIntro
-        language={language}
-        onComplete={handleIntroComplete}
-      />
-    );
-  }
-
   // Integration Auth Flow (Spotify, Last.fm, SoundCloud) - accessible anytime
   if (authStep === 'register-spotify') {
     return <SpotifyAuth />;
@@ -492,8 +466,8 @@ const ApplicationContent: React.FC = () => {
     }
   }
 
-  // 2. ONBOARDING FLOW: If user is authenticated but hasn't completed onboarding
-  if (!user.onboarded) {
+  // Optional profile setup, opened from Settings.
+  if (onboardingStep) {
     return (
       <OnboardingContainer step={onboardingStep}>
         {onboardingStep === 'welcome' && <OnboardingWelcome />}
@@ -505,14 +479,14 @@ const ApplicationContent: React.FC = () => {
     );
   }
 
-  // 3. MAIN PLAYER APP SHELL: When user is authenticated and onboarded
+  // Main player shell for guests and signed-in users.
   const zoomFactor = (uiZoom || 100) / 100;
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.985, filter: 'blur(10px)' }}
-      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-      transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
       className="flex flex-col overflow-hidden select-none bg-canvas text-ink"
       dir={language === 'ar' ? 'rtl' : 'ltr'}
       style={{

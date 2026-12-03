@@ -10,6 +10,7 @@ import { setLastfmApiKey } from '../../../services/lastfmClient';
 import { backendErrorMessage, hasBackendCode } from '../../../utils/backend/errors';
 import { getAppSetting, deleteAppSetting } from '../../../utils/backend/library';
 import { AppleMusicCatalog } from '../../../services/appleMusicCatalog';
+import { reopenMusicSetup } from '../../../storage/musicSetup';
 import { HifiSettings } from './HifiSettings';
 import { SourceAccountSettings, SubsonicSettings } from './SourceAccountSettings';
 
@@ -342,18 +343,27 @@ const RememberedYoutubeBrowser: React.FC<{ isAr: boolean }> = ({ isAr }) => {
  * in the OS keychain); nothing here is compiled into the app.
  */
 export const SourcesTab: React.FC = () => {
-  const { language } = usePlayerStatic();
+  const { language, setCurrentView } = usePlayerStatic();
+  const { user } = useUser();
   const isAr = language === 'ar';
   const desktop = isTauriEnvironment();
 
   return (
     <div className="flex flex-col gap-6">
       <div className="card-surface ak-frame ak-frame-2xl/6 p-6 space-y-4 border border-tint">
-        <div className="flex items-center gap-2">
-          <SFSymbol name="checkmark.circle.fill" className="w-4 h-4 text-green-500 shrink-0" />
-          <h2 className="eyebrow font-semibold">
-            {isAr ? 'يعمل مباشرة' : 'Works out of the box'}
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <SFSymbol name="checkmark.circle.fill" className="w-4 h-4 text-green-500 shrink-0" />
+            <h2 className="eyebrow font-semibold">
+              {isAr ? 'يعمل مباشرة' : 'Works out of the box'}
+            </h2>
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => {
+            reopenMusicSetup(user.id, !!user.guest);
+            setCurrentView('home');
+          }}>
+            {isAr ? 'إعداد مصادر الموسيقى' : 'Set up music sources'}
+          </Button>
         </div>
         {OUT_OF_THE_BOX.map((s) => (
           <div key={s.name} className="space-y-2">

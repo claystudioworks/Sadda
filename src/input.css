@@ -188,9 +188,7 @@ input.peer:checked + .bg-emerald-500 {
   /* Compact native controls in Settings; intentionally darker than tint. */
   --color-settings-control: rgb(0 0 0 / 20%);
   --color-settings-control-line: rgb(0 0 0 / 5%);
-  --color-playlist-liked-end: #b8032a;
-  --color-playlist-download-start: #4b6455;
-  --color-playlist-download-end: #25302a;
+  --color-playlist-download: #4b6455;
   --color-artwork-ink: #F5F4F0;
 
   /* Brand + status. `primary`/`secondary`/`error`/`info` come from the
@@ -1270,7 +1268,7 @@ input[type=range] {
   font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   transition: color 0.3s ease;
   color: #b3b3b3;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.7;
   letter-spacing: 0.01em;
   font-weight: 600;
@@ -1302,7 +1300,7 @@ input[type=range] {
   /* muted cool blue-gray */
   font-weight: 600;
   /* semibold — slightly bolder for crisp legibility */
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   min-width: 20px;
   text-align: left;
@@ -1324,7 +1322,7 @@ input[type=range] {
   transition: color 0.3s ease;
   color: #f2f2f2;
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 
 [data-theme="silk"] .track-title {

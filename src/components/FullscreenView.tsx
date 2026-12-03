@@ -5,9 +5,10 @@ import { canSkipNext } from '../context/queue/queueModel';
 import { AudioVisualizer } from './AudioVisualizer';
 import { Art } from './common/Art';
 import { SFSymbol } from './icons/SFSymbol';
+import { volumeSymbol } from './icons/volumeSymbol';
 import { getCachedDominantColor, extractDominantColor } from '../utils/colorExtractor';
 import { getImageB64, fetchImageB64 } from '../services/image/imageService';
-import { readFullscreenAutohide, readVisualizerStyle } from '../utils/displayPrefs';
+import { readFullscreenAutohide, readFullscreenLyricsLayout, readVisualizerStyle } from '../utils/displayPrefs';
 import { splitBackgroundVocals } from '../utils/lyricsBgVocals';
 import { isTrackLiked } from '../utils/identity';
 import { transliterate } from 'transliteration';
@@ -44,12 +45,12 @@ const FS_LYRIC_PALETTE: SonoraTextPalette = {
  * ambient 5-blob field + motion toggle · visualizer styles + veil band ·
  * controls autohide (automatic/always-shown/always-hidden) with idle spring,
  * cursor hide, busy guards · leave button · F/Esc keys · narrow strip mode.
- * Constants mirror fullscreen.rs (REST 1500ms, WAKE_DEBOUNCE 400ms, NOTCH 0.05,
+ * Constants mirror fullscreen.rs (REST 1500ms, WAKE_DEBOUNCE 400ms, NOTCH 5 percentage points,
  * SINK 24px, VEIL 34% / 12px blur, SEEK_MAX 420px, VOLUME_RISE 132px).
  */
 const REST_MS = 1500;
 const WAKE_DEBOUNCE_MS = 400;
-const NOTCH = 0.05;
+const NOTCH = 5;
 
 type FsPanel = 'artwork' | 'lyrics' | 'queue';
 
@@ -60,13 +61,6 @@ function clock(totalSec: number): string {
   const sec = s % 60;
   const p = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`;
-}
-
-function volumeIcon(level: number): string {
-  if (level <= 0.0001) return 'speaker.slash.fill';
-  if (level < 0.25) return 'speaker.fill';
-  if (level < 0.5) return 'speaker.1.fill';
-  return 'speaker.2.fill';
 }
 
 /** Ambient blob anchors (Sonora ambient.rs SPECS): [x, y, size, periodSeconds].
@@ -127,6 +121,7 @@ export const FullscreenView: React.FC = () => {
     visualizerStyle: readVisualizerStyle(),
     visualizerAbsolute: (() => { try { return localStorage.getItem('sadda_visualizer_absolute') === 'true'; } catch { return false; } })(),
     autohide: readFullscreenAutohide(),
+    lyricsLayout: readFullscreenLyricsLayout(),
     fsLyricsScale: (() => { try { return parseFloat(localStorage.getItem('sadda_fullscreen_lyrics_scale') || '1') || 1; } catch { return 1; } })(),
     karaoke: (() => { try { return localStorage.getItem('sadda_karaoke_lyrics') !== 'false'; } catch { return true; } })(),
     blurLyrics: (() => { try { return localStorage.getItem('sadda_lyrics_blur') === 'true'; } catch { return false; } })(),
@@ -141,12 +136,14 @@ export const FullscreenView: React.FC = () => {
       visualizerStyle: readVisualizerStyle(),
       visualizerAbsolute: (() => { try { return localStorage.getItem('sadda_visualizer_absolute') === 'true'; } catch { return false; } })(),
       autohide: readFullscreenAutohide(),
+      lyricsLayout: readFullscreenLyricsLayout(),
       fsLyricsScale: (() => { try { return parseFloat(localStorage.getItem('sadda_fullscreen_lyrics_scale') || '1') || 1; } catch { return 1; } })(),
       karaoke: (() => { try { return localStorage.getItem('sadda_karaoke_lyrics') !== 'false'; } catch { return true; } })(),
       blurLyrics: (() => { try { return localStorage.getItem('sadda_lyrics_blur') === 'true'; } catch { return false; } })(),
       romanize: (() => { try { return localStorage.getItem('sadda_romanize_lyrics') === 'true'; } catch { return false; } })(),
       reduceMotion: (() => { try { return localStorage.getItem('sadda_reduce_motion') === 'true'; } catch { return false; } })(),
     });
+    sync();
     window.addEventListener('storage', sync);
     window.addEventListener('focus', sync);
     return () => { window.removeEventListener('storage', sync); window.removeEventListener('focus', sync); };
@@ -220,7 +217,8 @@ export const FullscreenView: React.FC = () => {
     window.addEventListener('resize', onR);
     return () => window.removeEventListener('resize', onR);
   }, []);
-  const split = wide && panel !== 'artwork';
+  const focusedLyrics = panel === 'lyrics' && prefs.lyricsLayout === 'focused';
+  const split = wide && panel !== 'artwork' && !focusedLyrics;
 
   const hide = prefs.autohide === 'always-shown' ? 0 : prefs.autohide === 'always-hidden' ? 1 : (awake ? 0 : 1);
   const shown = hide < 1;
@@ -245,16 +243,16 @@ export const FullscreenView: React.FC = () => {
   const [mutedRestore, setMutedRestore] = useState<number | null>(null);
   const volumeOpen = volumeHover || volumeHeld;
   const volRef = useRef<HTMLDivElement | null>(null);
-  const volFracFromEvent = (clientY: number) => {
+  const volumeFromPointer = (clientY: number) => {
     const el = volRef.current;
     if (!el) return volume;
     const r = el.getBoundingClientRect();
-    return Math.min(1, Math.max(0, 1 - (clientY - r.top) / Math.max(1, r.height)));
+    return Math.round(100 * Math.min(1, Math.max(0, 1 - (clientY - r.top) / Math.max(1, r.height))));
   };
   const turnVolume = useCallback((deltaY: number) => {
     if (!deltaY) return;
     const notch = deltaY > 0 ? -NOTCH : NOTCH;
-    const level = Math.min(1, Math.max(0, volume + notch));
+    const level = Math.min(100, Math.max(0, volume + notch));
     setMutedRestore(null);
     setVolume(level);
   }, [volume, setVolume]);
@@ -407,7 +405,7 @@ export const FullscreenView: React.FC = () => {
   const clockNow = getLivePosition();
   useEffect(() => {
     activeLineRef.current?.scrollIntoView({ block: 'center', behavior: prefs.reduceMotion ? 'auto' : 'smooth' });
-  }, [activeIdx, prefs.reduceMotion, lyricsRevision]);
+  }, [activeIdx, focusedLyrics, prefs.reduceMotion, lyricsRevision]);
 
   if (!isFullscreenView) return null;
 
@@ -493,26 +491,29 @@ export const FullscreenView: React.FC = () => {
   );
 
   const volumeCtl = (
-    <div className="relative flex items-center" onWheel={(e) => { turnVolume(e.deltaY); poke(); }}>
-      <div onMouseEnter={() => setVolumeHover(true)} onMouseLeave={() => setVolumeHover(false)}>
-        <button
-          aria-label={language === 'ar' ? 'الصوت' : 'Volume'}
-          title={language === 'ar' ? 'الصوت' : 'Volume'}
-          onClick={() => {
-            if (volume <= 0.001) { setVolume(mutedRestore ?? 0.7); setMutedRestore(null); }
-            else { setMutedRestore(volume); setVolume(0); }
-            poke();
-          }}
-          className={`p-2.5 rounded-full cursor-pointer transition-colors ${volumeOpen ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/10'}`}
-        >
-          <SFSymbol name={volumeIcon(volume) as never} className="w-5 h-5" />
-        </button>
-      </div>
+    <div
+      className="relative flex items-center"
+      onMouseEnter={() => setVolumeHover(true)}
+      onMouseLeave={() => setVolumeHover(false)}
+      onWheel={(e) => { turnVolume(e.deltaY); poke(); }}
+    >
+      <button
+        aria-label={language === 'ar' ? 'الصوت' : 'Volume'}
+        title={language === 'ar' ? 'الصوت' : 'Volume'}
+        onClick={() => {
+          if (volume <= 0) { setVolume(mutedRestore ?? 70); setMutedRestore(null); }
+          else { setMutedRestore(volume); setVolume(0); }
+          poke();
+        }}
+        className={`p-2.5 rounded-full cursor-pointer transition-colors ${volumeOpen ? 'text-white bg-white/10' : 'text-white/60 hover:text-white hover:bg-white/10'}`}
+      >
+        <SFSymbol name={volumeSymbol(volume)} className="w-5 h-5" />
+      </button>
       {volumeOpen && (
         <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-3 z-20">
           <div className="rounded-xl border border-white/15 bg-black/70 backdrop-blur-md px-2.5 py-3 flex flex-col items-center gap-2">
             {(volumeHover || volumeHeld) && (
-              <span className="text-2xs text-white/90 tabular-nums">{Math.round(volume * 100)}%</span>
+              <span className="text-2xs text-white/90 tabular-nums">{Math.round(volume)}%</span>
             )}
             <div
               ref={volRef}
@@ -521,16 +522,17 @@ export const FullscreenView: React.FC = () => {
               onPointerDown={(e) => {
                 (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
                 setVolumeHeld(true); setMutedRestore(null);
-                setVolume(volFracFromEvent(e.clientY)); poke();
+                setVolume(volumeFromPointer(e.clientY)); poke();
               }}
-              onPointerMove={(e) => { if (volumeHeld) { setVolume(volFracFromEvent(e.clientY)); poke(); } }}
+              onPointerMove={(e) => { if (volumeHeld) { setVolume(volumeFromPointer(e.clientY)); poke(); } }}
               onPointerUp={() => setVolumeHeld(false)}
+              onPointerCancel={() => setVolumeHeld(false)}
             >
               <div className="absolute inset-y-0 w-1.5 rounded-full bg-white/20" />
-              <div className="absolute bottom-0 w-1.5 rounded-full bg-primary" style={{ height: `${volume * 100}%` }} />
+              <div className="absolute bottom-0 w-1.5 rounded-full bg-primary" style={{ height: `${volume}%` }} />
               <div
                 className="absolute w-3.5 h-3.5 rounded-full bg-white shadow"
-                style={{ bottom: `calc(${volume * 100}% - 7px)` }}
+                style={{ bottom: `calc(${volume}% - 7px)` }}
               />
             </div>
           </div>
@@ -562,7 +564,7 @@ export const FullscreenView: React.FC = () => {
             onClick={() => { if (currentTrack) { toggleLike(currentTrack); poke(); } }}
             className={`flex-none p-1.5 rounded-full cursor-pointer transition-colors ${isLiked ? 'text-primary' : 'text-white/50 hover:text-white'}`}
           >
-            <SFSymbol name={isLiked ? 'heart.fill' : 'heart'} className="w-4 h-4 fill-current" />
+            <SFSymbol name="liked-songs-star" className="w-4 h-4 fill-current" />
           </button>
         </div>
       </div>
@@ -680,15 +682,22 @@ export const FullscreenView: React.FC = () => {
         onClick={() => { if (currentTrack) toggleLike(currentTrack); }}
         className={`flex-none p-2 rounded-full ${isLiked ? 'text-primary' : 'text-white/50 hover:text-white'}`}
       >
-        <SFSymbol name={isLiked ? 'heart.fill' : 'heart'} className="w-4 h-4 fill-current" />
+        <SFSymbol name="liked-songs-star" className="w-4 h-4 fill-current" />
       </button>
     </div>
   );
 
+  const lyricsScale = Math.min(1.35, Math.max(0.8, prefs.fsLyricsScale));
   const lyricsPanel = (
-    <div className="flex-1 min-w-0 min-h-0 overflow-y-auto px-2" style={{ fontSize: `calc(1rem * ${Math.min(1.35, Math.max(0.8, prefs.fsLyricsScale))})` }}>
+    <section
+      aria-label={language === 'ar' ? 'كلمات الأغاني' : 'Song lyrics'}
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto px-2"
+      style={{ fontSize: `calc(${focusedLyrics ? 'clamp(1.75rem, 3.8vw, 4.75rem)' : '1rem'} * ${lyricsScale})` }}
+    >
       {sonoraLines.length > 0 ? (
-        <div className="flex flex-col gap-3 py-4 max-w-lg mx-auto">
+        <div className={focusedLyrics
+          ? 'mx-auto flex max-w-[min(100%,52rem)] flex-col gap-[0.7em] py-[28vh]'
+          : 'mx-auto flex max-w-lg flex-col gap-3 py-4'}>
         <SonoraResolve take={lyricsRevision} animated={!prefs.reduceMotion}>
           {sonoraLines.map((line, idx) => {
             const active = idx === activeIdx;
@@ -733,7 +742,8 @@ export const FullscreenView: React.FC = () => {
                       progress={progressBetween(line.start - gap, line.start, now)}
                       past={now >= line.start}
                       palette={FS_LYRIC_PALETTE}
-                      noteClass="text-lg"
+                      noteClass={focusedLyrics ? 'self-start text-[0.72em]' : 'text-lg'}
+                      noteCount={focusedLyrics ? 1 : 3}
                       onSeek={() => seekTrack(line.start - gap)}
                     />
                   )}
@@ -743,17 +753,19 @@ export const FullscreenView: React.FC = () => {
                   progress={progressBetween(line.start - gap, line.start, still)}
                   past={still >= line.start}
                   palette={FS_LYRIC_PALETTE}
-                  noteClass="text-lg"
+                  noteClass={focusedLyrics ? 'self-start text-[0.72em]' : 'text-lg'}
+                  noteCount={focusedLyrics ? 1 : 3}
                   onSeek={() => seekTrack(line.start - gap)}
                 />
               ))}
               <p
                 ref={active ? activeLineRef : undefined}
-                className={`sn-line-anim text-center leading-relaxed transition${counter ? ' italic text-right' : ''}`}
+                className={`sn-line-anim transition ${focusedLyrics ? 'text-start leading-tight tracking-tight' : 'text-center leading-relaxed'}${counter ? (focusedLyrics ? ' italic' : ' italic text-right') : ''}`}
+                dir={focusedLyrics ? 'auto' : undefined}
                 style={{
                   color: active ? '#fff' : past ? 'rgba(255,255,255,.45)' : counter ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.75)',
-                  fontWeight: active ? 700 : 400,
-                  transform: active ? 'scale(1.04)' : 'scale(1)',
+                  fontWeight: focusedLyrics || active ? 700 : 400,
+                  transform: !focusedLyrics && active ? 'scale(1.04)' : undefined,
                   filter: !active && prefs.blurLyrics ? (singingTail ? 'blur(0.75px)' : 'blur(1.5px)') : 'none',
                   opacity: !active && prefs.blurLyrics ? 0.6 : 1,
                 }}
@@ -800,10 +812,13 @@ export const FullscreenView: React.FC = () => {
         </div>
       ) : plain ? (
         <>
-          <p className="whitespace-pre-line text-white/80 text-center leading-loose py-6 max-w-lg mx-auto">{romText(plain)}</p>
+          <p
+            dir={focusedLyrics ? 'auto' : undefined}
+            className={`mx-auto whitespace-pre-line text-white/80 ${focusedLyrics ? 'max-w-[min(100%,52rem)] py-[28vh] text-start font-bold leading-relaxed tracking-tight' : 'max-w-lg py-6 text-center leading-loose'}`}
+          >{romText(plain)}</p>
           {prefs.romanize && currentLyricHit?.lyrics.kind === 'plain' && currentLyricHit.lyrics.romanized &&
             currentLyricHit.lyrics.romanized.text !== plain && (
-            <p className="whitespace-pre-line text-white/50 text-center leading-loose pb-6 max-w-lg mx-auto text-[0.85em]">
+            <p className={`mx-auto whitespace-pre-line pb-6 text-[0.85em] leading-loose text-white/50 ${focusedLyrics ? 'max-w-[min(100%,52rem)] text-start' : 'max-w-lg text-center'}`}>
               {currentLyricHit.lyrics.romanized.text}
             </p>
           )}
@@ -822,7 +837,7 @@ export const FullscreenView: React.FC = () => {
           {language === 'ar' ? 'لا توجد كلمات متاحة' : 'No lyrics available'}
         </div>
       )}
-    </div>
+    </section>
   );
 
   const queuePanel = (
@@ -870,7 +885,7 @@ export const FullscreenView: React.FC = () => {
   return (
     <div
       className="fixed inset-0 z-fullscreen overflow-hidden"
-      style={{ background: '#0b0b10', cursor: !awake ? 'none' : undefined }}
+      style={{ background: focusedLyrics ? '#34343d' : '#0b0b10', cursor: !awake ? 'none' : undefined }}
       onMouseMove={poke}
       onMouseDown={poke}
       onWheel={poke}
@@ -885,7 +900,7 @@ export const FullscreenView: React.FC = () => {
       {/* Ambient: Apple-style dark stage + cover-tinted glow field.
           Outer wrapper anchors (CSS `translate`); inner layer carries the
           gradient + blur + drift so the animation never fights centering. */}
-      {prefs.ambient ? (
+      {focusedLyrics ? null : prefs.ambient ? (
         <div className="absolute inset-0 overflow-hidden bg-black" style={{ transition: 'opacity .8s ease' }}>
           {BLOBS.map((s, i) => {
             const c = blobPalette[i];
@@ -917,7 +932,7 @@ export const FullscreenView: React.FC = () => {
               </div>
             );
           })}
-          {/* Apple sheen: soft white atmosphere over the field (cf. AppleAppIntro). */}
+          {/* Soft white atmosphere over the field. */}
           <div
             aria-hidden="true"
             className="absolute left-1/2 top-[8%] pointer-events-none rounded-full"
@@ -975,6 +990,7 @@ export const FullscreenView: React.FC = () => {
       >
         <div className={`relative flex-1 min-h-0 w-full flex items-center justify-center gap-8 ${split ? 'flex-row' : 'flex-col'}`}>
           {/* Cover + meta column */}
+          {!focusedLyrics && (
           <div className={`flex flex-col items-center justify-center gap-5 min-w-0 ${split ? 'flex-1 h-full' : 'w-full'}`}>
             {currentTrack?.coverUrl ? (
               <div
@@ -1006,10 +1022,11 @@ export const FullscreenView: React.FC = () => {
               </div>
             )}
           </div>
+          )}
 
           {/* Side panel (Lyrics | Queue) */}
           {panel !== 'artwork' && (
-            <div className={`relative flex flex-col min-w-0 min-h-0 ${split ? 'flex-1 h-full' : 'w-full flex-none'}`} style={{ maxHeight: split ? '100%' : '32vh' }}>
+            <div className={`relative flex flex-col min-w-0 min-h-0 ${focusedLyrics ? 'w-full flex-1' : split ? 'flex-1 h-full' : 'w-full flex-none'}`} style={{ maxHeight: split || focusedLyrics ? '100%' : '32vh' }}>
               {panel === 'lyrics' ? lyricsPanel : queuePanel}
               {shown && (
                 <div className="flex justify-center pt-2" style={{ opacity: 1 - hide, transition: anim }}>
@@ -1021,7 +1038,7 @@ export const FullscreenView: React.FC = () => {
         </div>
 
         {/* Strip (narrow + panel open) + dock */}
-        {!split && panel !== 'artwork' && (
+        {!split && !focusedLyrics && panel !== 'artwork' && (
           <div className="w-full max-w-2xl mx-auto">{strip}</div>
         )}
         {!split && (

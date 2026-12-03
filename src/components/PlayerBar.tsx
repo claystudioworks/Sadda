@@ -11,6 +11,7 @@ import { isTrackFromRealAlbum, isSoundCloudTrack, isSoundCloudUnresolvedCreator 
 import { isTrackLiked } from '../utils/identity';
 import { PlayButton } from './PlayButton';
 import { SFSymbol } from './icons/SFSymbol';
+import { volumeSymbol } from './icons/volumeSymbol';
 import { Art } from './common/Art';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@pikoloo/darwin-ui';
 import { AccessibleSlider } from './common/AccessibleSlider';
@@ -416,7 +417,7 @@ export const PlayerBar: React.FC = () => {
         </div>
         {currentTrack && (
           <div className="flex items-center gap-1 shrink-0">
-            {/* Like heart — mirrors TrackRow; Ctrl+L / right-click were the only paths */}
+            {/* Favorite star — mirrors TrackRow; Ctrl+L / right-click were the only paths */}
             <button
               onClick={handleToggleCurrentLike}
               aria-label={isCurrentLiked ? 'Remove from Liked' : 'Save to Liked Songs'}
@@ -424,7 +425,7 @@ export const PlayerBar: React.FC = () => {
               title={isCurrentLiked ? (language === 'ar' ? 'إزالة من المفضلة' : 'Remove from Liked') : (language === 'ar' ? 'إضافة إلى المفضلة' : 'Save to Liked Songs')}
               className={`p-1.5 rounded-control transition-colors cursor-pointer ${isCurrentLiked ? 'text-primary' : 'text-ink-faint hover:text-primary'}`}
             >
-              <SFSymbol name={isCurrentLiked ? 'heart.fill' : 'heart'} className="w-4 h-4" />
+              <SFSymbol name="liked-songs-star" className="w-4 h-4" />
             </button>
             {privateSession && (
               <Tooltip>
@@ -470,7 +471,7 @@ export const PlayerBar: React.FC = () => {
             log.debug('Previous');
             prevTrack();
           }} className="ak-frame ak-frame-control/1.5 text-ink-muted hover:text-ink cursor-pointer">
-            <SFSymbol name="backward.fill" className="w-4 h-4 fill-current" />
+            <SFSymbol name="backward.fill" className="size-5 fill-current" />
           </button>
 
           {/* Play / Pause Toggle. The spinner only covers finding a source.
@@ -522,7 +523,7 @@ export const PlayerBar: React.FC = () => {
               log.debug('Next');
               nextTrack();
             }} disabled={!canNext} className="ak-frame ak-frame-control/1.5 text-ink-muted hover:text-ink cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:text-ink-muted" aria-describedby={isNextPreviewVisible && nextQueued ? 'next-in-queue-preview' : undefined} aria-label={language === 'ar' ? 'المقطع التالي' : 'Next track'}>
-              <SFSymbol name="forward.fill" className="w-4 h-4 fill-current" />
+              <SFSymbol name="forward.fill" className="size-5 fill-current" />
             </button>
 
             <AnimatePresence>
@@ -769,15 +770,11 @@ export const PlayerBar: React.FC = () => {
             className="text-ink-faint hover:text-ink hover:bg-surface-hover ak-frame ak-frame-control/1.5 transition-colors cursor-pointer shrink-0"
           >
             {isSleepTriggered ? (
-              <SFSymbol name="speaker.zzz" className="w-4 h-4 text-ink animate-pulse" />
+              <SFSymbol name="speaker.zzz.fill" className="w-4 h-4 text-ink animate-pulse" />
             ) : volume === 0 ? (
-              <SFSymbol name="speaker.slash.fill" className="w-4 h-4 text-red-400" />
-            ) : volume <= 33 ? (
-              <SFSymbol name="speaker.1.fill" className="w-4 h-4" />
-            ) : volume <= 66 ? (
-              <SFSymbol name="speaker.2" className="w-4 h-4" />
+              <SFSymbol name={volumeSymbol(volume)} className="w-4 h-4 text-red-400" />
             ) : (
-              <SFSymbol name="speaker.3.fill" className="w-4 h-4" />
+              <SFSymbol name={volumeSymbol(volume)} className="w-4 h-4" />
             )}
           </button>
 

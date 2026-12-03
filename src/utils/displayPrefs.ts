@@ -1,3 +1,5 @@
+import { StorageKeys } from '../storage/storageKeys';
+
 /** Display & playback-comfort prefs (Sonora appearance/motion parity).
  * All keys localStorage-backed (instant, no backend round-trip); applied as
  * root classes + CSS vars so every view inherits them. Applied at boot
@@ -25,6 +27,11 @@ export const DISPLAY_PREF_KEYS = {
 
 export type VisualizerStyleId = 'none' | 'bars' | 'wave' | 'both';
 export type FullscreenAutohideId = 'automatic' | 'always-shown' | 'always-hidden';
+export type FullscreenLyricsLayout = 'classic' | 'focused';
+
+export function readFullscreenLyricsLayout(): FullscreenLyricsLayout {
+  return readPref(StorageKeys.FULLSCREEN_LYRICS_LAYOUT, 'classic') === 'focused' ? 'focused' : 'classic';
+}
 
 export function readVisualizerStyle(): VisualizerStyleId {
   const v = readPref(DISPLAY_PREF_KEYS.visualizerStyle, 'both');

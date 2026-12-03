@@ -39,12 +39,12 @@ export function PlaylistArtwork({
   if (isLiked || isDownloaded) {
     return (
       <div
-        className={`w-full h-full bg-gradient-to-br flex items-center justify-center ${styles.shadow} ${
-          isLiked ? 'from-primary to-playlist-liked-end' : 'from-playlist-download-start to-playlist-download-end'
+        className={`w-full h-full flex items-center justify-center ${styles.shadow} ${
+          isLiked ? 'bg-primary' : 'bg-playlist-download'
         }`}
       >
         <SFSymbol
-          name={isLiked ? 'heart.fill' : 'arrow.down.circle.fill'}
+          name={isLiked ? 'star.fill' : 'arrow.down.circle.fill'}
           className={`${styles.icon} text-white`}
         />
       </div>

@@ -136,9 +136,8 @@
   window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform: 'windows', version: '10.0' };
   window.__TAURI_METADATA__ = internals.metadata;
 
-  // Guest shell, no first-boot intro, light theme by default.
+  // Guest shell, light theme by default.
   try {
-    localStorage.setItem('sadda_boot_intro_seen', 'true');
     localStorage.setItem('sadda_guest', 'true');
     if (!localStorage.getItem('sadda_theme')) localStorage.setItem('sadda_theme', 'light');
   } catch {
