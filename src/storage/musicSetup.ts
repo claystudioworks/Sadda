@@ -30,7 +30,7 @@ export function readMusicSetup(accountId: string, guest: boolean): MusicSetup {
         dismissed: saved?.dismissed === true,
       };
     }
-    return { sources: [], dismissed: guest && localStorage.getItem(StorageKeys.GETTING_STARTED_DISMISSED) === '1' };
+    return { sources: [], dismissed: true };
   } catch {
     return { sources: [], dismissed: false };
   }
