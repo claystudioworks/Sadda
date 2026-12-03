@@ -32,9 +32,9 @@ export interface LibraryValue {
   togglePlaylistPrivacy: (id: string) => Promise<boolean>;
   createPlaylistInvite: (id: string, role?: 'editor' | 'viewer') => Promise<string | null>;
   bulkCreatePlaylists: (playlistList: Array<{ title: string; titleAr?: string; desc?: string; descAr?: string; coverUrl?: string; initialCustomTracks?: Track[]; folderId?: string | null }>, defaultFolderId?: string | null) => number;
-  importSoundCloudPlaylist: (url: string) => Promise<boolean>;
-  importYouTubePlaylist: (url: string) => Promise<boolean>;
-  importSpotifyPlaylist: (url: string) => Promise<boolean>;
+  importSoundCloudPlaylist: (url: string, openAfterImport?: boolean) => Promise<boolean>;
+  importYouTubePlaylist: (url: string, openAfterImport?: boolean) => Promise<boolean>;
+  importSpotifyPlaylist: (url: string, openAfterImport?: boolean) => Promise<boolean>;
   updatePlaylist: (id: string, updates: Partial<Playlist>) => void;
   deletePlaylist: (id: string, skipConfirm?: boolean) => void;
   createPlaylistFolder: (name?: string, nameAr?: string) => string;

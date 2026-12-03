@@ -344,6 +344,7 @@ interface BreakProps {
   past: boolean;
   palette: SonoraTextPalette;
   noteClass?: string;
+  noteCount?: 1 | 3;
   onSeek?: () => void;
   title?: string;
 }
@@ -354,6 +355,7 @@ export const SonoraBreakNotes: React.FC<BreakProps> = ({
   past,
   palette,
   noteClass,
+  noteCount = 3,
   onSeek,
   title,
 }) => {
@@ -374,8 +376,8 @@ export const SonoraBreakNotes: React.FC<BreakProps> = ({
         border: 'none',
       }}
     >
-      {[0, 1, 2].map((i) => {
-        const p = Math.min(1, Math.max(0, progress * 3 - i));
+      {Array.from({ length: noteCount }, (_, i) => {
+        const p = Math.min(1, Math.max(0, progress * noteCount - i));
         const color = past
           ? withAlpha(palette.note, PAST)
           : mixColor(withAlpha(palette.note, AHEAD), palette.noteActive, p);

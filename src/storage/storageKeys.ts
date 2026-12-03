@@ -17,7 +17,8 @@
 // ── Canonical keys ──────────────────────────────────────────────────────────
 export const StorageKeys = {
   // Player / shell
-  BOOT_INTRO_SEEN: 'sadda_boot_intro_seen',
+  MUSIC_SETUP: 'sadda_music_setup',
+  GETTING_STARTED_DISMISSED: 'sadda_getting_started_dismissed',
   THEME: 'sadda_theme',
   LANGUAGE: 'sadda_language',
   UI_ZOOM: 'sadda_ui_zoom',
@@ -30,6 +31,7 @@ export const StorageKeys = {
   FULLSCREEN_PANEL: 'sadda_fullscreen_panel',
   FULLSCREEN_AUTOHIDE: 'sadda_fullscreen_autohide',
   FULLSCREEN_LYRICS_SCALE: 'sadda_fullscreen_lyrics_scale',
+  FULLSCREEN_LYRICS_LAYOUT: 'sadda_fullscreen_lyrics_layout',
 
   // Playback / audio
   AUDIO_DSP: 'sadda_audio_dsp',

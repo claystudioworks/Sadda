@@ -102,7 +102,7 @@ const QueueRow = React.memo(function QueueRow({
         </p>
         <p className="truncate text-xs text-ink-faint">
           {isUserQueued && (
-            <span className="me-1.5 rounded px-1 py-px text-3xs font-semibold text-primary bg-primary/10 align-middle">
+            <span className="me-1.5 rounded px-1 py-px text-2xs font-semibold text-primary bg-primary/10 align-middle">
               {language === 'ar' ? 'في قائمة الانتظار' : 'In queue'}
             </span>
           )}
@@ -116,7 +116,7 @@ const QueueRow = React.memo(function QueueRow({
   );
 });
 
-/** Jam "Shared Queue" rows: py-1.5 around a w-8 h-8 cover, space-y-1 apart. */
+/** Jam "Shared Queue" rows use a fixed height for virtualization. */
 const JAM_ROW_HEIGHT = 44;
 
 interface JamQueueListProps {
@@ -140,7 +140,8 @@ export const JamQueueList = React.memo(function JamQueueList({ queue, queueIndex
         return (
           <div
             onClick={() => onPlay(tr, i)}
-            className={`flex items-center gap-2.5 px-2 py-1.5 rounded-control cursor-pointer transition-colors text-xs hover:bg-surface-hover ${
+            style={{ height: JAM_ROW_HEIGHT }}
+            className={`flex items-center gap-2.5 px-2 rounded-control cursor-pointer transition-colors text-xs hover:bg-surface-hover ${
               isCurrent ? 'bg-surface-active' : ''
             }`}
           >
@@ -161,14 +162,14 @@ export const JamQueueList = React.memo(function JamQueueList({ queue, queueIndex
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <p className={`truncate font-medium ${isCurrent ? 'text-primary' : 'text-ink'}`}>
+              <p className={`truncate text-sm leading-tight font-medium ${isCurrent ? 'text-primary' : 'text-ink'}`}>
                 {tr.t}
               </p>
-              <p className="truncate text-ink-faint text-3xs">
+              <p className="truncate text-xs leading-tight text-ink-faint">
                 {tr.a}
               </p>
             </div>
-            <span className="text-3xs font-numeral shrink-0 text-ink-faint">
+            <span className="text-xs font-numeral shrink-0 text-ink-faint">
               {tr.d || '--:--'}
             </span>
           </div>

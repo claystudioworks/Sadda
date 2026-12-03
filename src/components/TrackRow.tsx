@@ -294,7 +294,7 @@ const TrackRowBody: React.FC<TrackRowProps & { dnd: DndBinding }> = ({
           </p>
           {isExplicit && (
             <span
-              className="shrink-0 text-4xs font-semibold px-1 py-0.5 rounded-control bg-neutral-700/80 text-neutral-300 uppercase leading-none"
+              className="shrink-0 text-2xs font-semibold px-1 py-0.5 rounded-control bg-neutral-700/80 text-neutral-300 uppercase leading-none"
               title="Explicit"
             >
               E
@@ -415,7 +415,7 @@ const TrackRowBody: React.FC<TrackRowProps & { dnd: DndBinding }> = ({
 
       {/* 5. Time & Menu Column: Right-aligned Duration + Actions (fills ~10-15% width) */}
       <div className="w-28 shrink-0 flex items-center justify-end gap-1.5 text-end pe-1">
-        {/* Like heart — always visible when liked, reveal on hover otherwise */}
+        {/* Favorite star — always visible when liked, reveal on hover otherwise */}
         {onToggleLike && (
           <button
             type="button"
@@ -439,7 +439,7 @@ const TrackRowBody: React.FC<TrackRowProps & { dnd: DndBinding }> = ({
             aria-label={isLiked ? `Remove ${track.t} from Liked` : `Save ${track.t} to Liked Songs`}
             aria-pressed={isLiked}
           >
-            <SFSymbol name={isLiked ? 'heart.fill' : 'heart'} className="w-3.5 h-3.5" />
+            <SFSymbol name="liked-songs-star" className="w-3.5 h-3.5" />
           </button>
         )}
 

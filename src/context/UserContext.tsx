@@ -47,7 +47,7 @@ interface UserContextType {
   user: UserProfile;
   authStep: AuthStep;
   setAuthStep: (step: AuthStep) => void;
-  onboardingStep: OnboardingStep;
+  onboardingStep: OnboardingStep | null;
   setOnboardingStep: (step: OnboardingStep) => void;
 
   // Auth methods
@@ -194,7 +194,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [authStep, setAuthStep] = useState<AuthStep>('signin');
-  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('welcome');
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -374,7 +374,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Email confirmation disabled: session returned immediately.
         ulog.info('Register ok (session)', { id: data.session.user.id });
         hydrateFromSession(data.session.user);
-        setOnboardingStep('welcome');
+        setOnboardingStep(null);
         setAuthStep('signin');
         return true;
       }
@@ -490,7 +490,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAuthenticated: true,
       onboarded: false
     }));
-    setOnboardingStep('welcome');
+    setOnboardingStep(null);
   };
 
   const forgotPassword = async (email: string): Promise<boolean> => {
@@ -573,7 +573,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try { localStorage.removeItem(GUEST_FLAG_KEY); } catch {}
     }
     setAuthStep('signin');
-    setOnboardingStep('welcome');
+    setOnboardingStep(null);
     setAuthError(null);
   };
 
@@ -730,6 +730,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const completeOnboarding = () => {
     ulog.debug('Complete onboarding');
+    setOnboardingStep(null);
     setUser(prev => ({
       ...prev,
       onboarded: true
@@ -738,6 +739,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const skipOnboarding = () => {
     ulog.debug('Skip onboarding');
+    setOnboardingStep(null);
     setUser(prev => ({
       ...prev,
       onboarded: true
@@ -745,11 +747,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const resetOnboarding = () => {
-    ulog.debug('Reset onboarding');
-    setUser(prev => ({
-      ...prev,
-      onboarded: false
-    }));
+    ulog.debug('Open profile setup');
     setOnboardingStep('welcome');
   };
 

@@ -1,4 +1,10 @@
-import React from 'react';
+import React, { useId } from 'react';
+import likedSongsStarPng from '../../assets/sf-symbols-online/star.fill.png';
+import compilationsFolderPng from '../../assets/sf-symbols-online/folder.badge.person.crop.png';
+import speakerPng from '../../assets/sf-symbols-online/speaker.fill.png';
+import speakerOneWavePng from '../../assets/sf-symbols-online/speaker.1.fill.png';
+import speakerTwoWavesPng from '../../assets/sf-symbols-online/speaker.2.fill.png';
+import speakerThreeWavesPng from '../../assets/sf-symbols-online/speaker.3.fill.png';
 import { SFIcon } from '@bradleyhodges/sfsymbols-react';
 import type { IconDefinition } from '@bradleyhodges/sfsymbols-types';
 import { useAppearancePrefs } from '../../utils/appearancePrefs';
@@ -117,7 +123,6 @@ import {
   sfSidebarLeft,
   sfSliderVertical3,
   sfSparkles,
-  sfSpeakerFill,
   sfSpeakerSlashFill,
   sfSpeakerWave1Fill,
   sfSpeakerWave2,
@@ -158,6 +163,8 @@ import {
  * `brand` names (soundcloud, spotify) render official brand glyphs.
  */
 export type SFSymbolName =
+  | 'liked-songs-star'
+  | 'folder.badge.person.crop'
   | 'airplayaudio'
   | 'airplayvideo'
   | 'antenna.radiowaves.left.and.right'
@@ -310,7 +317,13 @@ export type SFSymbolName =
   | 'youtube';
 
 /** Static symbol table: SFSymbolName → pack IconDefinition (7.0.4). */
-const SF_SYMBOLS: Record<SFSymbolName, IconDefinition> = {
+const SF_SYMBOLS: Record<SFSymbolName, IconDefinition | string> = {
+  'liked-songs-star': likedSongsStarPng,
+  'folder.badge.person.crop': compilationsFolderPng,
+  'speaker.fill': speakerPng,
+  'speaker.1.fill': speakerOneWavePng,
+  'speaker.2.fill': speakerTwoWavesPng,
+  'speaker.3.fill': speakerThreeWavesPng,
   'airplayaudio': sfAirplayAudio,
   'airplayvideo': sfAirplayVideo,
   'antenna.radiowaves.left.and.right': sfAntennaRadiowavesLeftAndRight,
@@ -425,11 +438,7 @@ const SF_SYMBOLS: Record<SFSymbolName, IconDefinition> = {
   'sidebar.left': sfSidebarLeft,
   'slider.vertical.3': sfSliderVertical3,
   'sparkles': sfSparkles,
-  'speaker.1.fill': sfSpeakerWave1Fill,
   'speaker.2': sfSpeakerWave2,
-  'speaker.2.fill': sfSpeakerWave2Fill,
-  'speaker.3.fill': sfSpeakerWave3Fill,
-  'speaker.fill': sfSpeakerFill,
   'speaker.slash.fill': sfSpeakerSlashFill,
   'speaker.wave.1.fill': sfSpeakerWave1Fill,
   'speaker.wave.2': sfSpeakerWave2,
@@ -479,6 +488,7 @@ export const SFSymbol: React.FC<SFSymbolProps> = ({
   ...props
 }) => {
   const { accent, iconStyle } = useAppearancePrefs();
+  const maskId = useId();
   const icon = SF_SYMBOLS[name];
   if (!icon) return null;
   // Explicit colors in existing components remain in control (alerts, status,
@@ -496,5 +506,16 @@ export const SFSymbol: React.FC<SFSymbolProps> = ({
       else themedColor = accent;
     }
   }
+  if (typeof icon === 'string') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size} className={className} color={color ?? themedColor} {...props}>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24" style={{ maskType: 'alpha' }}>
+          <image href={icon} width="24" height="24" />
+        </mask>
+        <rect width="24" height="24" fill="currentColor" mask={'url(#' + maskId + ')'} />
+      </svg>
+    );
+  }
+
   return <SFIcon icon={icon} size={size} className={className} color={color ?? themedColor} {...props} />;
 };
