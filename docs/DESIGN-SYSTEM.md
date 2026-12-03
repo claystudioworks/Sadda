@@ -42,7 +42,7 @@ import { OverlayProvider, ToastProvider } from '@pikoloo/darwin-ui';
 Notes:
 
 - App imports from `@pikoloo/darwin-ui` resolve to `src/lib/darwinUi.ts` in Vite, Bun tests, and TypeScript. Add component exports there from the package's individual entry points, not from its root barrel. The Bun patch exposes the existing overlay provider separately so dialogs share the original context without importing the whole kit. Recheck that patch when upgrading Darwin UI.
-- `src/components/icons/sfSymbolDefinitions.ts` imports only the icons used in Sadda. Use those individual entry points rather than the SF Symbols package root; the Bun patch exposes them without changing any glyphs.
+- `src/components/icons/sfSymbolDefinitions.ts` imports only the icons used in Sadda. Use those individual entry points rather than the SF Symbols package root; the Bun patch exposes them without changing any glyphs. The catalog stays on 7.0.4 because 8.1.3 omits glyphs the app still uses. The React renderer is versioned separately.
 - `src/input.css` keeps `@source "../node_modules/@pikoloo/darwin-ui"` so
   Tailwind v4 compiles Darwin's utility classes.
 - `useToast()` (Darwin) is available globally via `ToastProvider`. The custom

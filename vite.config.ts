@@ -1,11 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import path from 'path';
+import path from 'node:path';
 import { visualizer } from 'rollup-plugin-visualizer';
-import { darwinUiAlias } from './vite.aliases';
+import { darwinUiAlias } from './vite.aliases.ts';
 
-// @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vitejs.dev/config/
@@ -26,9 +25,9 @@ export default defineConfig({
   ],
   root: './src',
   envDir: '../',
-  cacheDir: path.resolve(__dirname, './node_modules/.vite'),
+  cacheDir: path.resolve(import.meta.dirname, './node_modules/.vite'),
   resolve: {
-    alias: [darwinUiAlias, { find: '@', replacement: path.resolve(__dirname, './src') }],
+    alias: [darwinUiAlias, { find: '@', replacement: path.resolve(import.meta.dirname, './src') }],
     dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {
@@ -39,15 +38,16 @@ export default defineConfig({
     outDir: '../dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 600,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        // P1: keep the boot chunk lean — heavy third-party code loads once,
-        // cached across view-chunk fetches.
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
-          motion: ['framer-motion'],
-          dnd: ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
-          data: ['@supabase/supabase-js', 'transliteration', 'js-md5'],
+        // Keep shared dependencies in stable chunks across view updates.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor', test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ },
+            { name: 'motion', test: /[\\/]node_modules[\\/](?:framer-motion|motion-dom|motion-utils)[\\/]/ },
+            { name: 'dnd', test: /[\\/]node_modules[\\/]@dnd-kit[\\/]/ },
+            { name: 'data', test: /[\\/]node_modules[\\/](?:@supabase|transliteration|js-md5)[\\/]/ },
+          ],
         },
       },
     },

@@ -20,7 +20,7 @@ default = []
 librespot = []
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 # vergen stays at 9.0.6 through Cargo.lock (it is only a transitive build
 # dependency of librespot-core via vergen-gitcl). librespot-core 0.8.0's build
 # script breaks against vergen 9.1.0 (vergen_lib trait mismatch between
@@ -29,9 +29,9 @@ tauri-build = { version = "2", features = [] }
 # was never used by build.rs and only produced an unused-dependency warning.
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri = { version = "2.13", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-log = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"

@@ -6,7 +6,6 @@ import speakerOneWavePng from '../../assets/sf-symbols-online/speaker.1.fill.png
 import speakerTwoWavesPng from '../../assets/sf-symbols-online/speaker.2.fill.png';
 import speakerThreeWavesPng from '../../assets/sf-symbols-online/speaker.3.fill.png';
 import { SFIcon } from '@bradleyhodges/sfsymbols-react';
-import type { IconDefinition } from '@bradleyhodges/sfsymbols-types';
 import { useAppearancePrefs } from '../../utils/appearancePrefs';
 import {
   sfAirplayAudio,
@@ -316,8 +315,8 @@ export type SFSymbolName =
   | 'spotify'
   | 'youtube';
 
-/** Static symbol table: SFSymbolName → pack IconDefinition (7.0.4). */
-const SF_SYMBOLS: Record<SFSymbolName, IconDefinition | string> = {
+/** Static symbol table; use the installed catalog's icon type, not a transitive type package. */
+const SF_SYMBOLS: Record<SFSymbolName, typeof sfStar | string> = {
   'liked-songs-star': likedSongsStarPng,
   'folder.badge.person.crop': compilationsFolderPng,
   'speaker.fill': speakerPng,
