@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, mock } from 'bun:test';
 import {
   DRIFT_TOLERANCE_SEC,
   anchorFromMedia,
@@ -30,7 +30,7 @@ describe('extrapolatePosition', () => {
 
 describe('publishPosition', () => {
   it('notifies on transitions but not on in-tolerance re-anchors', () => {
-    const listener = vi.fn();
+    const listener = mock();
     subscribePosition(listener);
 
     publishPosition({ position: 5, playing: true }, 0);
@@ -52,7 +52,7 @@ describe('publishPosition', () => {
   });
 
   it('notifies on duration change only', () => {
-    const listener = vi.fn();
+    const listener = mock();
     subscribePosition(listener);
     publishPosition({ duration: 200 }, 0);
     publishPosition({ duration: 200 }, 10);
@@ -65,7 +65,7 @@ describe('publishPosition', () => {
   });
 
   it('treats drift just under the tolerance as silent', () => {
-    const listener = vi.fn();
+    const listener = mock();
     publishPosition({ position: 0, playing: false }, 0);
     subscribePosition(listener);
     publishPosition({ position: DRIFT_TOLERANCE_SEC - 0.01 }, 0);

@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, mock } from 'bun:test';
 
-vi.mock('../services/ytMusicService', () => ({
+mock.module('../services/ytMusicService', () => ({
   YTMusicService: {
-    resolveArtist: vi.fn(async (name: string) =>
+    resolveArtist: mock(async (name: string) =>
       name === 'The Cure' ? { artistId: 'UCxDZs_ltFFvn0FDHT6kmoXA', name } : null,
     ),
   },

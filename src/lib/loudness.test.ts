@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { normalizationGain } from './loudness';
 
 const db = (g: number) => 20 * Math.log10(g);

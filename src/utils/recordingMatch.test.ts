@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { isSameRecording, pickSameRecording } from './recordingMatch';
 
 const want = { artist: 'The Weeknd', title: 'Blinding Lights', durationSec: 200 };

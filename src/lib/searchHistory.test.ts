@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { cleanSearchHistory, pushSearchHistory } from './searchHistory';
 
 describe('pushSearchHistory', () => {

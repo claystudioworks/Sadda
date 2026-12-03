@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'bun:test';
+import { timers } from '../testSupport/fakeTimers';
 import { TimeoutError, withTimeout } from './asyncTimeout';
 
 describe('withTimeout', () => {
@@ -7,14 +8,14 @@ describe('withTimeout', () => {
   });
 
   it('rejects with TimeoutError after the budget', async () => {
-    vi.useFakeTimers();
+    timers.useFakeTimers();
     try {
       const pending = withTimeout(new Promise(() => {}), 500, 'stuck');
-      const assertion = expect(pending).rejects.toBeInstanceOf(TimeoutError);
-      await vi.advanceTimersByTimeAsync(600);
-      await assertion;
+      const result = pending.catch((error: unknown) => error);
+      await timers.advanceTimersByTimeAsync(600);
+      expect(await result).toBeInstanceOf(TimeoutError);
     } finally {
-      vi.useRealTimers();
+      timers.useRealTimers();
     }
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { APPLE_SUGGESTIONS_DEFAULTS, appleArtwork, appleSongTrack, flattenAppleQuery } from './appleMusicCatalog';
 import { getSourceBadgeLabel, getTrackExternalUrl, isAudioPreviewUrl } from '../utils/trackSource';
 

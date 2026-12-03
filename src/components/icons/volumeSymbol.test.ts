@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { volumeSymbol } from './volumeSymbol';
 
 describe('volumeSymbol', () => {
@@ -12,7 +12,7 @@ describe('volumeSymbol', () => {
     [66, 'speaker.2.fill'],
     [67, 'speaker.3.fill'],
     [100, 'speaker.3.fill'],
-  ])('maps %s percent to %s', (level, symbol) => {
+  ] as const)('maps %s percent to %s', (level, symbol) => {
     expect(volumeSymbol(level)).toBe(symbol);
   });
 });

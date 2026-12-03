@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import {
   MAX_RECOVERY_ATTEMPTS,
   MEDIA_ERR_DECODE,

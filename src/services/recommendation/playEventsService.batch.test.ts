@@ -1,18 +1,18 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, mock } from 'bun:test';
 
 // Guard for perf F7: a full buffer flush costs exactly ONE Supabase multi-row
 // insert (+ one cached session lookup) and ONE log_play_events invoke.
-const invokeMock = vi.fn();
-const insertMock = vi.fn();
-const getSessionMock = vi.fn();
+const invokeMock = mock();
+const insertMock = mock();
+const getSessionMock = mock();
 
-vi.mock('@tauri-apps/api/core', () => ({
+mock.module('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invokeMock(...a),
 }));
 
 // playEventsService and saddaCloud's cached getSessionUser both read
 // services/supabaseClient, which throws without env vars — mock it once.
-vi.mock('../supabaseClient', () => ({
+mock.module('../supabaseClient', () => ({
   isCloudConfigured: () => true,
   supabase: {
     auth: { getSession: (...a: unknown[]) => getSessionMock(...a) },

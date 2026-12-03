@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 
 /**
  * The user's Last.fm API key is read asynchronously from settings at app
@@ -6,29 +6,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * not configured" while it is in flight — a scrobble fired in the first
  * seconds after launch used to be silently lost.
  */
-const mocks = vi.hoisted(() => {
+const mocks = (() => {
   let releaseKey!: (key: string) => void;
   const settingsLoad = new Promise<string>((resolve) => {
     releaseKey = resolve;
   });
   return { settingsLoad, releaseKey: (k: string) => releaseKey(k) };
-});
+})();
 
-vi.mock('../utils/tauriBackend', () => ({
+mock.module('../utils/tauriBackend', () => ({
   isTauriEnvironment: () => true,
   TauriBackendService: {
-    getAppSetting: vi.fn(() => mocks.settingsLoad),
+    getAppSetting: mock(() => mocks.settingsLoad),
   },
 }));
 
-import { lfmSignedPost } from './lastfmClient';
+const { lfmSignedPost } = await import('./lastfmClient');
 
 describe('signed calls wait for the user-configured API key', () => {
   const originalFetch = globalThis.fetch;
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: ReturnType<typeof mock>;
 
   beforeEach(() => {
-    fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    fetchMock = mock(async () => ({ ok: true, status: 200, json: async () => ({}) }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
   });
 
@@ -37,7 +37,7 @@ describe('signed calls wait for the user-configured API key', () => {
   });
 
   it('does not fail while the settings read is in flight, then uses the loaded key', async () => {
-    const failed = vi.fn();
+    const failed = mock();
     const call = lfmSignedPost(
       'track.scrobble',
       { artist: 'X', track: 'Y', sk: 'SESSIONKEY' },

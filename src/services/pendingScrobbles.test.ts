@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   MAX_AGE_SEC,
   MAX_ENTRIES,
@@ -71,7 +71,7 @@ describe('enqueuePendingScrobble', () => {
 describe('flushPendingScrobbles', () => {
   it('waits for backoff unless forced', async () => {
     enqueuePendingScrobble('lastfm', track, nowSec, NOW);
-    const send = vi.fn(async () => 'ok' as const);
+    const send = mock(async () => 'ok' as const);
     let r = await flushPendingScrobbles(send, { nowMs: NOW + 1000 });
     expect(send).not.toHaveBeenCalled();
     expect(r.remaining).toBe(1);
@@ -83,7 +83,7 @@ describe('flushPendingScrobbles', () => {
   it('drops permanent rejections and expired entries', async () => {
     enqueuePendingScrobble('lastfm', { ...track, title: 'rejected' }, nowSec, NOW);
     enqueuePendingScrobble('lastfm', { ...track, title: 'old' }, nowSec - MAX_AGE_SEC - 60, NOW);
-    const send = vi.fn(async () => 'drop' as const);
+    const send = mock(async () => 'drop' as const);
     const r = await flushPendingScrobbles(send, { nowMs: NOW, force: true });
     expect(send).toHaveBeenCalledTimes(1); // the expired one is pruned unsent
     expect(r).toEqual({ sent: 0, dropped: 2, remaining: 0 });
@@ -93,7 +93,7 @@ describe('flushPendingScrobbles', () => {
     enqueuePendingScrobble('lastfm', { ...track, title: 'a' }, nowSec - 30, NOW);
     enqueuePendingScrobble('lastfm', { ...track, title: 'b' }, nowSec - 20, NOW);
     enqueuePendingScrobble('maloja', { ...track, title: 'c' }, nowSec - 10, NOW);
-    const send = vi.fn(async (e: PendingScrobble) => (e.service === 'lastfm' ? 'retry' : 'ok') as 'retry' | 'ok');
+    const send = mock(async (e: PendingScrobble) => (e.service === 'lastfm' ? 'retry' : 'ok') as 'retry' | 'ok');
     const r = await flushPendingScrobbles(send, { nowMs: NOW, force: true });
     expect(send.mock.calls.map(([e]) => e.track.title)).toEqual(['a', 'c']);
     expect(r).toEqual({ sent: 1, dropped: 0, remaining: 2 });

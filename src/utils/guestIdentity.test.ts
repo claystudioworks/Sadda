@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { makeGuestIdentity, isPlaceholderGuest, glassAvatar } from './guestIdentity';
 
 describe('makeGuestIdentity', () => {

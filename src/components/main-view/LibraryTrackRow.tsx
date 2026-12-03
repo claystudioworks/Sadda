@@ -6,8 +6,6 @@ import { useIsTrackSelected } from '../../context/SelectionContext';
 
 /**
  * Self-contained row for the Library's downloaded/local track lists.
- * Lives in its own module so it can be unit-tested without pulling the
- * whole LibraryView into the jsdom pool.
  */
 
 interface LibraryTrackRowProps {

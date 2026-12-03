@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { timers } from '../../testSupport/fakeTimers';
 
 // Regression tests for the resolver half of the playback failure taxonomy
 // (docs/PLAYBACK_FAILURES.md): the fallback chain, the stream id sent to
@@ -6,14 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type InvokeHandler = (cmd: string, args: Record<string, unknown>) => unknown;
 let handler: InvokeHandler = () => null;
-const invokeMock = vi.fn((cmd: string, args: Record<string, unknown>) => Promise.resolve(handler(cmd, args)));
+const invokeMock = mock((cmd: string, args: Record<string, unknown>) => Promise.resolve(handler(cmd, args)));
 
-vi.mock('@tauri-apps/api/core', () => ({
+mock.module('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args: Record<string, unknown>) => invokeMock(cmd, args),
 }));
 
-const webResolve = vi.fn(async () => null as string | null);
-vi.mock('../../services/audio/audioResolver', () => ({
+const webResolve = mock(async () => null as string | null);
+mock.module('../../services/audio/audioResolver', () => ({
   AudioResolverService: { resolveAudioUrl: () => webResolve() },
 }));
 
@@ -31,7 +32,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  timers.useRealTimers();
   try { delete (globalThis as Record<string, unknown>).window; } catch { /* noop */ }
 });
 
@@ -140,10 +141,10 @@ describe('no match', () => {
 
 describe('network / timeout', () => {
   it('a backend call that never answers ends in `timeout` at 30s, not a stuck load', async () => {
-    vi.useFakeTimers();
+    timers.useFakeTimers();
     invokeMock.mockImplementation(() => new Promise(() => {}));
     const pending = resolveAudioStreamOutcome(track(), true);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await timers.advanceTimersByTimeAsync(30_000);
     const outcome = await pending;
     expect(outcome.ok).toBe(false);
     if (!outcome.ok) expect(outcome.reason).toBe('timeout');

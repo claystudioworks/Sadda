@@ -1,10 +1,10 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, mock } from 'bun:test';
 
 // Guard for perf F4: reading N settings costs exactly ONE invoke
 // (invoke-count budget for the Settings-open flow).
-const invokeMock = vi.fn();
+const invokeMock = mock();
 
-vi.mock('@tauri-apps/api/core', () => ({
+mock.module('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invokeMock(...a),
 }));
 

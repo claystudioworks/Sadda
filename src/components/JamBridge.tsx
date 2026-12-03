@@ -9,7 +9,8 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { usePlayerClock, usePlayerStatic } from '../context/PlayerContext';
-import { useJam, JamActionBroadcast } from '../context/JamContext';
+import { useJam } from '../context/JamContext';
+import { canBroadcastJamPlayback, jamPlaybackEffects, shouldBroadcastJamSeek, type JamActionBroadcast } from '../services/jamProtocol';
 import { useUser } from '../context/UserContext';
 import { isLocalTrack } from '../services/jamWebRTC';
 import type { Track } from '../types';
@@ -94,7 +95,7 @@ export const JamBridge: React.FC = () => {
   // Track play changes: when host plays a new track, broadcast it
   const prevTrackIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isJamActive || !isHost || isRemoteActionRef.current) return;
+    if (!canBroadcastJamPlayback(isJamActive, isHost, isRemoteActionRef.current)) return;
 
     const trackId = currentTrack ? (currentTrack.id || `${currentTrack.t}_${currentTrack.a}`) : null;
     if (trackId && trackId !== prevTrackIdRef.current && currentTrack) {
@@ -123,7 +124,7 @@ export const JamBridge: React.FC = () => {
   // Track play/pause toggles
   const prevIsPlayingRef = useRef(isPlaying);
   useEffect(() => {
-    if (!isJamActive || !isHost || isRemoteActionRef.current) return;
+    if (!canBroadcastJamPlayback(isJamActive, isHost, isRemoteActionRef.current)) return;
     if (isPlaying !== prevIsPlayingRef.current) {
       log.info('Broadcasting toggle_play_pause', { isPlaying });
       broadcastTogglePlayPause(isPlaying, elapsedTime);
@@ -131,14 +132,12 @@ export const JamBridge: React.FC = () => {
     prevIsPlayingRef.current = isPlaying;
   }, [isPlaying, isJamActive, isHost]);
 
-  // Debounced seek broadcast (only host, and only after 1.5s of no further seeks)
+  // Debounced seek broadcast (host only).
   const seekBroadcastTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastBroadcastedSeekRef = useRef<number>(0);
   useEffect(() => {
-    if (!isJamActive || !isHost || isRemoteActionRef.current) return;
-    // Only broadcast if the seek delta is > 3 seconds (to avoid flooding on normal playback)
-    const delta = Math.abs(elapsedTime - lastBroadcastedSeekRef.current);
-    if (delta < 3) return;
+    if (!canBroadcastJamPlayback(isJamActive, isHost, isRemoteActionRef.current)) return;
+    if (!shouldBroadcastJamSeek(elapsedTime, lastBroadcastedSeekRef.current)) return;
 
     clearTimeout(seekBroadcastTimerRef.current);
     seekBroadcastTimerRef.current = setTimeout(() => {
@@ -163,156 +162,32 @@ export const JamBridge: React.FC = () => {
       log.info('Applying remote Jam action', { type: action.type, from: action.senderName });
 
       try {
-        switch (action.type) {
-          case 'play_track': {
-            const { track, queue: remoteQueue, queueIndex: remoteIdx } = action.payload ?? {};
-            if (track && remoteQueue) {
-              actions.setQueue(remoteQueue);
-              actions.playTrack(track, remoteQueue, remoteIdx ?? 0);
-            }
-            break;
-          }
-
-          case 'toggle_play_pause': {
-            const { isPlaying: remoteIsPlaying, elapsedTime: remoteElapsed } = action.payload ?? {};
-            if (remoteIsPlaying !== isPlayingRef.current) {
-              actions.togglePlayPause();
-            }
-            // Sync position if drift is > 2 seconds
-            if (typeof remoteElapsed === 'number' && audioRef.current) {
-              const drift = Math.abs(remoteElapsed - elapsedTimeRef.current);
-              if (drift > 2) {
-                audioRef.current.currentTime = remoteElapsed;
-              }
-            }
-            break;
-          }
-
-          case 'seek_track': {
-            const { elapsedTime: remoteSeek } = action.payload ?? {};
-            if (typeof remoteSeek === 'number') {
-              actions.seekTrack(remoteSeek);
-            }
-            break;
-          }
-
-          case 'add_to_queue': {
-            // V11 reference-only: payload may be {track} (legacy) or {trackId,queueSlotId,t,a} (new).
-            const raw = action.payload;
-            // Backwards compat: old clients sent {track}; new clients send the ref itself.
-            const track = (raw?.track || raw) as (Track & { trackId?: string }) | undefined;
-            const queueSlotId = track?.queueSlotId || raw?.queueSlotId;
-            const incomingId = track?.id || raw?.trackId;
-            // Dedup: if slotId already exists, skip (prevents double from JamContext+JamBridge both handling).
-            if (queueSlotId && queueRef.current.some(q => q.queueSlotId === queueSlotId)) break;
-            const incoming: Track = track?.t ? track : {
-              id: incomingId || `ref_${queueSlotId || Date.now()}`,
-              t: track?.t || raw?.t || 'Unknown',
-              a: track?.a || raw?.a || 'Unknown Artist',
-              d: track?.d || '--:--',
-              queueSlotId: queueSlotId || `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2,6)}`,
-            };
-            if (incoming.t) actions.setQueue([...queueRef.current, incoming]);
-            break;
-          }
-          case 'add_to_queue_bulk': {
-            const refs: JamQueueRef[] = action.payload?.refs || [];
-            if (refs.length) {
-              const existing = new Set(queueRef.current.map(q => q.queueSlotId));
-              const toAdd: Track[] = [];
-              for (const r of refs) {
-                if (!r.queueSlotId || existing.has(r.queueSlotId)) continue;
-                toAdd.push({ id: r.trackId ?? '', t: r.t ?? '', a: r.a ?? '', d: '--:--', queueSlotId: r.queueSlotId });
-              }
-              if (toAdd.length) actions.setQueue([...queueRef.current, ...toAdd]);
-            }
-            break;
-          }
-          case 'queue_insert': {
-            const refs: JamQueueRef[] = action.payload?.refs || [];
-            const atRaw = action.payload?.at;
-            const at = typeof atRaw === 'number' ? atRaw : undefined;
-            if (refs.length) {
-              const existing = new Set(queueRef.current.map(q => q.queueSlotId));
-              const toInsert: Track[] = [];
-              for (const r of refs) {
-                if (!r.queueSlotId || existing.has(r.queueSlotId)) continue;
-                toInsert.push({ id: r.trackId ?? '', t: r.t ?? '', a: r.a ?? '', d: '--:--', queueSlotId: r.queueSlotId });
-              }
-              if (toInsert.length) {
-                const insertAt = typeof at === 'number' ? Math.min(Math.max(0, at), queueRef.current.length) : queueRef.current.length;
-                const next = [...queueRef.current];
-                next.splice(insertAt, 0, ...toInsert);
-                actions.setQueue(next);
-              }
-            }
-            break;
-          }
-          case 'queue_remove': {
-            const queueSlotId = action.payload?.queueSlotId;
-            if (queueSlotId) actions.setQueue(queueRef.current.filter(q => q.queueSlotId !== queueSlotId));
-            break;
-          }
-          case 'queue_reorder': {
-            const { fromIndex, toIndex, queueSlotId } = action.payload || {};
-            if (typeof fromIndex === 'number' && typeof toIndex === 'number') {
-              const list = [...queueRef.current];
-              let from = fromIndex;
-              if (queueSlotId) {
-                const bySlot = list.findIndex(q => q.queueSlotId === queueSlotId);
-                if (bySlot !== -1) from = bySlot;
-              }
-              if (from >= 0 && from < list.length && toIndex >= 0 && toIndex < list.length) {
-                const [moved] = list.splice(from, 1);
-                if (moved) {
-                  list.splice(toIndex, 0, moved);
-                  actions.setQueue(list);
-                }
-              }
-            }
-            break;
-          }
-
-          case 'sync_request': {
-            // Only host responds to sync requests
-            if (isHostRef.current) {
-              log.info('Responding to sync_request from guest');
-              sendSyncResponseToGuest({
-                currentTrack: currentTrackRef.current,
-                queue: queueRef.current,
-                queueIndex: queueIndexRef.current,
-                isPlaying: isPlayingRef.current,
-                elapsedTime: audioRef.current?.currentTime ?? elapsedTimeRef.current,
-                durationTime: durationTimeRef.current,
-                hostId: '',
-                timestamp: Date.now(),
-              });
-            }
-            break;
-          }
-
-          case 'sync_response': {
-            // Only guests apply sync responses
-            if (!isHostRef.current) {
-              const syncData = action.payload ?? {};
-              log.info('Applying sync_response from host', { track: syncData.currentTrack?.t });
-              if (syncData.queue && syncData.queue.length > 0) {
-                actions.setQueue(syncData.queue);
-              }
-              if (syncData.currentTrack) {
-                actions.playTrack(syncData.currentTrack, syncData.queue || [], syncData.queueIndex || 0);
-                // After track loads, sync playback position
-                setTimeout(() => {
-                  if (audioRef.current && typeof syncData.elapsedTime === 'number') {
-                    audioRef.current.currentTime = syncData.elapsedTime;
-                    if (syncData.isPlaying) {
-                      audioRef.current.play().catch((err) => log.debug('Jam sync play() failed', err));
-                    }
-                  }
-                }, 1500);
-              }
-            }
-            break;
+        const effects = jamPlaybackEffects(action, {
+          currentTrack: currentTrackRef.current,
+          queue: queueRef.current,
+          queueIndex: queueIndexRef.current,
+          isPlaying: isPlayingRef.current,
+          elapsedTime: audioRef.current?.currentTime ?? elapsedTimeRef.current,
+          durationTime: durationTimeRef.current,
+        }, isHostRef.current);
+        for (const effect of effects) {
+          switch (effect.type) {
+            case 'queue': actions.setQueue(effect.queue); break;
+            case 'play': actions.playTrack(effect.track, effect.queue, effect.index); break;
+            case 'toggle': actions.togglePlayPause(); break;
+            case 'seek': actions.seekTrack(effect.seconds); break;
+            case 'position':
+              if (audioRef.current) audioRef.current.currentTime = effect.seconds;
+              break;
+            case 'position_after_load':
+              setTimeout(() => {
+                const audio = audioRef.current;
+                if (!audio || !isJamActiveRef.current) return;
+                audio.currentTime = effect.seconds;
+                if (effect.play) audio.play().catch((err) => log.debug('Jam sync play() failed', err));
+              }, 1500);
+              break;
+            case 'sync_response': sendSyncResponseToGuest(effect.payload); break;
           }
         }
       } finally {

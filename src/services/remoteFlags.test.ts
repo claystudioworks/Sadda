@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 
-vi.mock('./supabaseClient', () => ({ isCloudConfigured: () => false, supabase: {} }));
+mock.module('./supabaseClient', () => ({ isCloudConfigured: () => false, supabase: {} }));
 
 import {
   REMOTE_FLAGS_CACHE_KEY,

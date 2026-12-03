@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, mock } from 'bun:test';
 import type { Track } from '../../types';
 import { buildSelectionKey, createSelectionStore } from './selectionStore';
 
@@ -81,7 +81,7 @@ describe('selectionStore', () => {
 
   it('notifies subscribers only on real changes', () => {
     const s = createSelectionStore();
-    const fn = vi.fn();
+    const fn = mock();
     s.subscribe(fn);
     s.clear(); // already empty: no-op
     expect(fn).not.toHaveBeenCalled();

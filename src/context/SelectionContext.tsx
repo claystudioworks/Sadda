@@ -3,6 +3,7 @@ import { Track } from '../types';
 import { usePlatform } from '../hooks/usePlatform';
 import { createLogger } from '../utils/logger';
 import { buildSelectionKey, createSelectionStore, type SelectionStore } from './selection/selectionStore';
+import { selectTrackFromClick } from './selection/trackClick';
 
 const log = createLogger('Selection');
 
@@ -44,13 +45,8 @@ function createActions(store: SelectionStore): SelectionActions {
   return {
     buildKey: buildSelectionKey,
     getTrackKey: (track, index, listId) => buildSelectionKey(listId, track, index),
-    handleTrackSelect: (e, track, index, listId, trackList, onDirectPlay) => {
-      const outcome = store.select(track, index, listId, trackList, {
-        toggle: e.metaKey || e.ctrlKey,
-        range: e.shiftKey,
-      });
-      if (outcome === 'single') onDirectPlay?.();
-    },
+    handleTrackSelect: (e, track, index, listId, trackList, onDirectPlay) =>
+      selectTrackFromClick(store.select, e, track, index, listId, trackList, onDirectPlay),
     rangeSelect: store.selectRange,
     clearSelectionOnListChange: (listId) => {
       if (store.clearIfList(listId)) log.debug('Cleared selection on list data replace', { listId });

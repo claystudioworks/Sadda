@@ -1,11 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, mock } from 'bun:test';
 
 // Guard for perf F4: concurrent getSessionUser() calls must share one
 // supabase.auth.getSession() round-trip, and any auth event must invalidate.
-const getSessionMock = vi.fn();
+const getSessionMock = mock();
 let authHandler: ((event: string) => void) | null = null;
 
-vi.mock('./supabaseClient', () => ({
+mock.module('./supabaseClient', () => ({
   isCloudConfigured: () => true,
   supabase: {
     auth: {
@@ -18,26 +18,18 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
-const userA = { id: 'u1', email: 'a@x.com' };
+const userA = { id: 'u1', email: 'a@x.com', app_metadata: {}, user_metadata: {}, aud: 'authenticated', created_at: '2026-01-01T00:00:00Z' };
 
-// Fresh module per test: the session cache is module state by design, so each
-// test re-imports to start cold (mirrors a fresh app session).
-async function loadFresh() {
-  vi.resetModules();
-  authHandler = null;
-  getSessionMock.mockReset();
-  getSessionMock.mockResolvedValue({ data: { session: { user: userA } } });
-  return import('./saddaCloud');
-}
+const { getSessionUser } = await import('./saddaCloud');
 
 beforeEach(() => {
-  authHandler = null;
+  authHandler?.('SIGNED_OUT');
   getSessionMock.mockReset();
+  getSessionMock.mockResolvedValue({ data: { session: { user: userA } } });
 });
 
 describe('getSessionUser cache (F4)', () => {
   it('dedupes concurrent callers into one getSession round-trip', async () => {
-    const { getSessionUser } = await loadFresh();
     const [a, b, c] = await Promise.all([getSessionUser(), getSessionUser(), getSessionUser()]);
     expect(getSessionMock).toHaveBeenCalledTimes(1);
     expect(a).toBe(userA);
@@ -46,14 +38,12 @@ describe('getSessionUser cache (F4)', () => {
   });
 
   it('serves sequential callers from cache without refetching', async () => {
-    const { getSessionUser } = await loadFresh();
     await getSessionUser();
     await getSessionUser();
     expect(getSessionMock).toHaveBeenCalledTimes(1);
   });
 
   it('invalidates on auth state change', async () => {
-    const { getSessionUser } = await loadFresh();
     await getSessionUser();
     expect(getSessionMock).toHaveBeenCalledTimes(1);
     expect(authHandler).not.toBeNull();
@@ -65,7 +55,6 @@ describe('getSessionUser cache (F4)', () => {
   });
 
   it('caches a null (signed-out) session too', async () => {
-    const { getSessionUser } = await loadFresh();
     getSessionMock.mockResolvedValue({ data: { session: null } });
     expect(await getSessionUser()).toBeNull();
     expect(await getSessionUser()).toBeNull();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { makeStreamCacheKey, resolveStreamId } from './streamKey';
 
 // Perf F2: these vectors are MIRRORED in Rust (`stream_key_vectors`,

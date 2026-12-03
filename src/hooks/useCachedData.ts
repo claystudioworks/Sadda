@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { dataCache, CACHE_TTL } from '../utils/dataCache';
 import { asBackendError } from '../utils/backend/errors';
+import { cachedDataView, runCachedDataRequest } from './cachedDataState';
 
 export interface UseCachedDataOptions<T> {
   ttlMs?: number;
@@ -85,40 +86,29 @@ export function useCachedData<T>(
         setIsRevalidating(false);
       }
 
-      try {
-        const fresh = await dataCache.fetchWithCache(
+      return runCachedDataRequest({
+        request: () => dataCache.fetchWithCache(
           key,
           () => fetcherRef.current(),
-          { ttlMs, persist, forceRefresh, signal, timeoutMs }
-        );
-        if (signal?.aborted) return cached ? cached.data : null;
-        setData(fresh);
-        setError(null);
-        setSettledKey(key);
-        return fresh;
-      } catch (err) {
-        // Perf F6: an aborted run is not an error — never surface it and
-        // never paint from a cancelled generation.
-        if ((err instanceof DOMException && err.name === 'AbortError') || signal?.aborted) {
-          return cached ? cached.data : null;
-        }
-        setSettledKey(key);
-        setError(err instanceof Error ? err : new Error(asBackendError(err).detail || String(err)));
-        // If we have cached data, preserve it on error
-        if (cached) {
-          setData(cached.data);
-        }
-        return cached ? cached.data : null;
-      } finally {
-        // A superseded run (key changed, StrictMode double effect) must not
-        // clear the loading flag of the run that replaced it: that is what
-        // made pages show "not available" while the real fetch was still
-        // in flight.
-        if (!signal?.aborted) {
+          { ttlMs, persist, forceRefresh, signal, timeoutMs },
+        ),
+        signal,
+        fallback: cached?.data ?? null,
+        onSuccess(fresh) {
+          setData(fresh);
+          setError(null);
+          setSettledKey(key);
+        },
+        onError(err) {
+          setSettledKey(key);
+          setError(err instanceof Error ? err : new Error(asBackendError(err).detail || String(err)));
+          if (cached) setData(cached.data);
+        },
+        onFinish() {
           setIsLoading(false);
           setIsRevalidating(false);
-        }
-      }
+        },
+      });
     },
     [key, enabled, ttlMs, persist, timeoutMs]
   );
@@ -161,21 +151,11 @@ export function useCachedData<T>(
 
   const refresh = useCallback(() => loadData(true), [loadData]);
 
-  // Render-time view for the CURRENT key: never hand out the previous
-  // key's data/error, and report loading until this key's first run settles.
-  const isCurrent = settledKey === (key ?? null);
-  const pendingForKey = Boolean(key && enabled && !isCurrent);
-  const currentData = isCurrent
-    ? data
-    : key
-      ? (dataCache.getEntry<T>(key)?.data ?? null)
-      : null;
-
+  const view = cachedDataView(key, enabled, { settledKey, data, isLoading, error },
+    () => key ? dataCache.getEntry<T>(key)?.data ?? null : null);
   return {
-    data: currentData,
-    isLoading: (isLoading || pendingForKey) && currentData === null,
+    ...view,
     isRevalidating,
-    error: isCurrent ? error : null,
     refresh,
     setData,
   };

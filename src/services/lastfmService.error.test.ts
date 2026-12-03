@@ -1,25 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
 
 // lfmSignedPost deliberately resolves Last.fm auth-error payloads (codes
 // 4/13/14/15) as data so callers can react instead of catching. The service
 // layer must inspect `error` and report failure.
-vi.mock('./lastfmClient', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./lastfmClient')>();
-  return {
-    ...actual,
-    lfmSignedPost: vi.fn(async () => ({ error: 14, message: 'Unauthorized Token' })) as unknown as typeof actual.lfmSignedPost,
-  };
-});
+const actual = await import('./lastfmClient');
+const lfmSignedPost = mock(async () => ({ error: 14, message: 'Unauthorized Token' }));
+mock.module('./lastfmClient', () => ({ ...actual, lfmSignedPost }));
 
-import { lfmSignedPost } from './lastfmClient';
-import { scrobbleLastfmTrack, updateLastfmNowPlaying } from './lastfmService';
+const { scrobbleLastfmTrack, updateLastfmNowPlaying } = await import('./lastfmService');
 
 const session = { sessionKey: 'sk', username: 'u' };
 const track = { title: 'T', artist: 'A', album: 'Al', durationMs: 200_000 };
 
 describe('scrobble failure reporting', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    lfmSignedPost.mockClear();
   });
 
   it('scrobbleLastfmTrack returns false when Last.fm rejects the scrobble', async () => {

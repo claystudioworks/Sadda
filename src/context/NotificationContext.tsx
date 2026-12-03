@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { AppNotification, ActiveMacOSNotification, MacOSNotificationOptions } from '../types';
 import { createLogger } from '../utils/logger';
 import { registerGlobalNotificationHelpers } from '../utils/consoleNotificationScript';
+import { isJamNotification, parseStoredJamNotifications } from './notificationPolicy';
 
 const log = createLogger('NotificationContext');
 
@@ -39,30 +40,14 @@ interface NotificationContextValue {
 
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
-const DEFAULT_NOTIFICATIONS: AppNotification[] = [];
-
-/** Jam is the only notification source. Anything else is dropped at the door. */
-const isJamNotification = (n: { type?: string; appName?: string; provider?: string }): boolean =>
-  n.type === 'jam' || n.appName === 'Jam' || n.provider === 'jam';
-
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Notifications are Jam-only: drop any legacy artist-drop / sync /
-          // milestone entries from older sessions instead of resurfacing them.
-          return parsed.filter(
-            (n: AppNotification) => n && (n.type === 'jam' || n.appName === 'Jam')
-          );
-        }
-      }
+      return parseStoredJamNotifications(localStorage.getItem(STORAGE_KEY));
     } catch (e) {
       log.warn('Failed to load notifications from storage:', e);
     }
-    return DEFAULT_NOTIFICATIONS;
+    return [];
   });
 
   const [bannerQueue, setBannerQueue] = useState<ActiveMacOSNotification[]>([]);

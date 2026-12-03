@@ -1,10 +1,10 @@
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, mock } from 'bun:test';
 
 // Guards for perf F1: one pipeline — canonical keys, in-flight dedupe,
 // per-URL invoke budget, bounded memory.
-const invokeMock = vi.fn();
+const invokeMock = mock();
 
-vi.mock('@tauri-apps/api/core', () => ({
+mock.module('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invokeMock(...a),
 }));
 

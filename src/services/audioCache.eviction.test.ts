@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { AudioCacheService } from './audioCache';
 
 /**
@@ -26,7 +26,7 @@ describe('AudioCacheService eviction must not leave revoked blob URLs in the url
       return u;
     };
     urlCtor.revokeObjectURL = (u: string) => { revoked.push(u); };
-    globalThis.fetch = vi.fn(async () => ({
+    globalThis.fetch = mock(async () => ({
       ok: true,
       status: 200,
       blob: async () => new Blob(['audio-bytes']),

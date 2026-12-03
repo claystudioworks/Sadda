@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, mock } from 'bun:test';
 import { dataCache } from './dataCache';
 
 // Guards for perf F6: abort semantics of the shared in-flight cache.
@@ -11,7 +11,7 @@ function controllable() {
   let reject!: (e: unknown) => void;
   const seen: AbortSignal[] = [];
   // Like a real fetch: honors the passed signal by rejecting on abort.
-  const fetcher = vi.fn((signal: AbortSignal) => {
+  const fetcher = mock((signal: AbortSignal) => {
     seen.push(signal);
     return new Promise<string>((res, rej) => {
       resolve = res;
@@ -42,7 +42,7 @@ describe('dataCache abort (F6)', () => {
     const controller = new AbortController();
     const p = dataCache.fetchWithCache('f6_solo', c.fetcher, { persist: false, signal: controller.signal });
     controller.abort();
-    await expect(p).rejects.toSatisfy(isAbort);
+    expect(await p.catch(isAbort)).toBe(true);
     expect(c.seen[0].aborted).toBe(true);
   });
 
@@ -53,7 +53,7 @@ describe('dataCache abort (F6)', () => {
     const p2 = dataCache.fetchWithCache('f6_shared', c.fetcher, { persist: false });
     expect(c.fetcher).toHaveBeenCalledTimes(1);
     c1.abort();
-    await expect(p1).rejects.toSatisfy(isAbort);
+    expect(await p1.catch(isAbort)).toBe(true);
     expect(c.seen[0].aborted).toBe(false);
     c.done('shared');
     await expect(p2).resolves.toBe('shared');
@@ -62,20 +62,18 @@ describe('dataCache abort (F6)', () => {
   it('invalidate aborts underlying and rejects the awaiting caller (no stale paint)', async () => {
     const c = controllable();
     const p = dataCache.fetchWithCache('f6_inv', c.fetcher, { persist: false });
-    // Silence the rejection after asserting — the orphaned generation must throw.
-    const assertion = expect(p).rejects.toSatisfy(isAbort);
     dataCache.invalidate('f6_inv');
-    await assertion;
+    expect(await p.catch(isAbort)).toBe(true);
     expect(c.seen[0].aborted).toBe(true);
   });
 
   it('non-abort network failure still falls back to stale cache', async () => {
     dataCache.set('f6_stale', 'old', 10_000, false);
     // Force stale by waiting out the tiny TTL via forceRefresh + failing fetch.
-    const failing = vi.fn(async () => {
+    const failing = mock(async () => {
       throw new Error('down');
     });
-    const v = await dataCache.fetchWithCache('f6_stale', failing, { persist: false, forceRefresh: true });
+    const v = await dataCache.fetchWithCache<string>('f6_stale', failing, { persist: false, forceRefresh: true });
     expect(v).toBe('old');
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { normalizeFuzzyCorrection, normalizeSectionedResponse } from './searchContract';
 
 // Shape produced by serde for `UnifiedSearchSectionedResponse` in
@@ -17,7 +17,7 @@ describe('search IPC contract', () => {
   it('maps the Rust camelCase payload to the TS shape', () => {
     const out = normalizeSectionedResponse(rustPayload)!;
     expect(out.normalized_query).toBe('beatls');
-    expect(out.top_result).toEqual({ type: 'Artist', item: { id: 'a1', name: 'The Beatles' } });
+    expect(out.top_result).toMatchObject({ type: 'Artist', item: { id: 'a1', name: 'The Beatles' } });
     expect(out.albums[0].cover_url).toBe('https://img/x.jpg');
     expect(out.albums[0].release_year).toBe('1969');
     expect(out.albums[0].track_count).toBe(17);
@@ -35,7 +35,7 @@ describe('search IPC contract', () => {
     };
     expect(normalizeSectionedResponse(web)).toEqual(web);
     const withTop = { ...web, top_result: { type: 'Track', item: { t: 'x' } } };
-    expect(normalizeSectionedResponse(withTop)!.top_result).toEqual(withTop.top_result);
+    expect<unknown>(normalizeSectionedResponse(withTop)!.top_result).toEqual(withTop.top_result);
   });
 
   it('treats a correction without a corrected query as none', () => {

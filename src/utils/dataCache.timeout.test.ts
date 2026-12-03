@@ -1,14 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'bun:test';
+import { timers } from '../testSupport/fakeTimers';
 import { DataCacheEngine } from './dataCache';
 import { TimeoutError } from './asyncTimeout';
 
 describe('fetchWithCache timeoutMs', () => {
-  beforeEach(() => {
-    vi.useRealTimers();
+  afterEach(() => {
+    timers.useRealTimers();
   });
 
   it('evicts the stuck entry so a retry starts fresh', async () => {
-    vi.useFakeTimers();
+    timers.useFakeTimers();
     const cache = new DataCacheEngine();
     let calls = 0;
     const stuck = () =>
@@ -21,19 +22,16 @@ describe('fetchWithCache timeoutMs', () => {
         { ttlMs: 60_000, persist: false, timeoutMs: 1000 },
       );
 
-    const first = stuck();
-    const assertion = expect(first).rejects.toBeInstanceOf(TimeoutError);
-    await vi.advanceTimersByTimeAsync(1100);
-    await assertion;
+    const first = stuck().catch((error: unknown) => error);
+    await timers.advanceTimersByTimeAsync(1100);
+    expect(await first).toBeInstanceOf(TimeoutError);
     expect(calls).toBe(1);
 
     // The stuck entry was evicted: a second call launches a NEW fetch.
     const second = stuck().catch(() => 'timed-out');
-    const secondAssertion = expect(second).resolves.toBe('timed-out');
-    await vi.advanceTimersByTimeAsync(1100);
-    await secondAssertion;
+    await timers.advanceTimersByTimeAsync(1100);
+    expect(await second).toBe('timed-out');
     expect(calls).toBe(2);
-    vi.useRealTimers();
   });
 
   it('returns normally when the fetch beats the budget', async () => {

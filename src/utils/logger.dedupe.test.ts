@@ -1,26 +1,24 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { createLogger } from './logger';
+import { describe, expect, it, beforeEach, afterEach, mock, spyOn } from 'bun:test';
+import { createLogger, logger } from './logger';
 
 // Guard: identical warn/debug lines within the window print once.
 describe('logger dedupe', () => {
-  let warnSpy: ReturnType<typeof vi.spyOn>;
-  let debugSpy: ReturnType<typeof vi.spyOn>;
-  let errorSpy: ReturnType<typeof vi.spyOn>;
+  let warnSpy: ReturnType<typeof spyOn>;
+  let debugSpy: ReturnType<typeof spyOn>;
+  let errorSpy: ReturnType<typeof spyOn>;
+  const originalLevel = logger.getLevel();
 
   beforeEach(() => {
-    try {
-      localStorage.setItem('sadda_log_level', 'debug');
-    } catch { /* noop */ }
-    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
-    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    spyOn(console, 'info').mockImplementation(() => {});
+    logger.setLevel('debug');
+    warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+    debugSpy = spyOn(console, 'debug').mockImplementation(() => {});
+    errorSpy = spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
-    try {
-      localStorage.removeItem('sadda_log_level');
-    } catch { /* noop */ }
+    logger.setLevel(originalLevel);
+    mock.restore();
   });
 
   it('prints the first warn, suppresses the immediate repeat', () => {

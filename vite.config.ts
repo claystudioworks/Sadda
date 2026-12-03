@@ -26,9 +26,7 @@ export default defineConfig({
   ],
   root: './src',
   envDir: '../',
-  // The Playwright Jam suite runs a second dev server next to the audit one;
-  // two servers must not share (and race on) one dep-optimizer cache.
-  cacheDir: path.resolve(__dirname, process.env.UI_VITE_CACHE_DIR || './node_modules/.vite'),
+  cacheDir: path.resolve(__dirname, './node_modules/.vite'),
   resolve: {
     alias: [darwinUiAlias, { find: '@', replacement: path.resolve(__dirname, './src') }],
     dedupe: ['react', 'react-dom'],

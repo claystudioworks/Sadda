@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { asBackendError, backendErrorMessage, BACKEND_ERROR_CODES, hasBackendCode, isBackendError } from './errors';
 
 describe('asBackendError', () => {

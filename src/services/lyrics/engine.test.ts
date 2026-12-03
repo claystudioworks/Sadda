@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { parse, stampOf } from './lrc';
 import { activeLine, activeWord, rank, score, undecorated } from './rank';
 import { sheetHeaded, sheetInstrumental } from './sheet';

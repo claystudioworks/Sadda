@@ -1,9 +1,9 @@
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, mock } from 'bun:test';
 
 // Guard for perf F12: kv wrappers hit the right commands (or noop on web).
-const invokeMock = vi.fn();
+const invokeMock = mock();
 
-vi.mock('@tauri-apps/api/core', () => ({
+mock.module('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invokeMock(...a),
 }));
 

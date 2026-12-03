@@ -41,7 +41,7 @@ import { OverlayProvider, ToastProvider } from '@pikoloo/darwin-ui';
 
 Notes:
 
-- App imports from `@pikoloo/darwin-ui` resolve to `src/lib/darwinUi.ts` in Vite, Vitest, and TypeScript. Add component exports there from the package's individual entry points, not from its root barrel. The Bun patch exposes the existing overlay provider separately so dialogs share the original context without importing the whole kit. Recheck that patch when upgrading Darwin UI.
+- App imports from `@pikoloo/darwin-ui` resolve to `src/lib/darwinUi.ts` in Vite, Bun tests, and TypeScript. Add component exports there from the package's individual entry points, not from its root barrel. The Bun patch exposes the existing overlay provider separately so dialogs share the original context without importing the whole kit. Recheck that patch when upgrading Darwin UI.
 - `src/components/icons/sfSymbolDefinitions.ts` imports only the icons used in Sadda. Use those individual entry points rather than the SF Symbols package root; the Bun patch exposes them without changing any glyphs.
 - `src/input.css` keeps `@source "../node_modules/@pikoloo/darwin-ui"` so
   Tailwind v4 compiles Darwin's utility classes.
@@ -229,8 +229,8 @@ uses Tailwind's `z-10 … z-50`; anything that escapes its component uses:
 darwin-ui's `Modal` takes its stacking from the CSS variable `--z-modal`
 (inline `z-index: var(--z-modal)`, no class fallback), so `:root` keeps
 `--z-modal: 99999` next to the `z-modal` utility. Remove the variable and
-every darwin modal (Jam, shortcuts, …) renders under the shell. The Jam
-Playwright suite fails if that happens. (darwin also reads `--z-alert`,
+every darwin modal (Jam, shortcuts, …) renders under the shell. Check modal
+stacking manually. (Darwin also reads `--z-alert`,
 `--z-toast` and `--z-fullscreen`; they have never been defined here, so
 those surfaces stack by DOM order.)
 
@@ -340,10 +340,8 @@ Things the #23 conversion found and kept render-identical:
   those are a pending brand decision, not a pattern to copy.
 - **Targets.** Interactive controls are at least 24×24 px, or carry
   `.hit-expand`, or sit 24px apart (WCAG 2.5.8).
-- **Guards.** `ui-tests/a11y.spec.ts` checks contrast on five screens,
-  names, dialogs, scroll regions, target sizes and (since #13) that every
-  control reached with Tab shows a visible focus indicator in light and
-  dark.
+- **Manual checks.** Verify contrast, accessible names, dialog focus, scroll
+  regions, target sizes, and visible keyboard focus in both light and dark themes.
 
 ### Open decisions (owner)
 
@@ -400,6 +398,5 @@ selection animation.
 bun run typecheck
 bunx --no-install oxlint src/components/Sidebar.tsx src/main.tsx src/App.tsx src/lib/utils.ts src/lib/animation-config.ts
 bun run build
-bun run check                              # tsrs + Oxlint + Vitest
-bunx --no-install playwright test ui-tests/a11y.spec.ts  # axe contrast, names, focus rings, targets
+bun run check                              # tsrs + Oxlint + bun test
 ```

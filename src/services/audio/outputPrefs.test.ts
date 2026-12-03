@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   OUTPUT_DEVICE_KEY,
   PLAYBACK_SPEED_KEY,
@@ -28,8 +28,8 @@ afterEach(() => {
 });
 
 const fakeElement = () => {
-  const el = { playbackRate: 1, defaultPlaybackRate: 1, setSinkId: vi.fn(async () => {}) };
-  return el as unknown as HTMLMediaElement & { setSinkId: ReturnType<typeof vi.fn> };
+  const el = { playbackRate: 1, defaultPlaybackRate: 1, setSinkId: mock(async () => {}) };
+  return el as unknown as HTMLMediaElement & { setSinkId: ReturnType<typeof mock> };
 };
 
 describe('normalizeSpeed', () => {
@@ -68,7 +68,7 @@ describe('playback speed', () => {
 describe('output device', () => {
   it('switches elements and the DSP audio context', async () => {
     const el = fakeElement();
-    const ctx = { setSinkId: vi.fn(async () => {}) } as unknown as AudioContext & { setSinkId: ReturnType<typeof vi.fn> };
+    const ctx = { setSinkId: mock(async () => {}) } as unknown as AudioContext & { setSinkId: ReturnType<typeof mock> };
     registerMediaElement(el);
     registerAudioContext(ctx);
     await expect(setOutputDevice('dev-1')).resolves.toBe(true);

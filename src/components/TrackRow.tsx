@@ -4,6 +4,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Language, Track } from '../types';
 import { useIsTrackSelected, useSelectionActions } from '../context/SelectionContext';
+import { shouldPlayTrackOnClick } from '../context/selection/trackClick';
 import { showToast } from '../context/library/toast';
 import { SFSymbol } from './icons/SFSymbol';
 import { cn } from '../lib/utils';
@@ -167,10 +168,8 @@ const TrackRowBody: React.FC<TrackRowProps & { dnd: DndBinding }> = ({
 
   // A plain click selects and plays; modifier clicks keep multi-selection behavior.
   const handleClick = (e: React.MouseEvent) => {
-    handleTrackSelect(e, track, index, listId, trackList, () => {
-      // The first click of a double click already started playback.
-      if (e.detail < 2) onPlay?.(track, index);
-    });
+    handleTrackSelect(e, track, index, listId, trackList,
+      shouldPlayTrackOnClick(e.detail) ? () => onPlay?.(track, index) : undefined);
   };
 
   // Native drag (e.g. dragging the cover image): select the row and set the ghost.

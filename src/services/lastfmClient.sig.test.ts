@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { LFM_API_ROOT, lfmSignedFetch, lfmSignedPost, md5hex } from './lastfmClient';
 
 /**
@@ -22,7 +22,7 @@ describe('Last.fm signed calls sign exactly what they send', () => {
 
   beforeEach(() => {
     calls = [];
-    globalThis.fetch = vi.fn(async (url: unknown, init: unknown) => {
+    globalThis.fetch = mock(async (url: unknown, init: unknown) => {
       calls.push({ url: String(url), init: init as RequestInit });
       return { ok: true, status: 200, json: async () => ({}) };
     }) as unknown as typeof fetch;

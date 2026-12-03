@@ -5,7 +5,7 @@ import { createLogger } from '../utils/logger';
 import { isLegacyDemoTrack } from '../utils/legacyDemoData';
 import { PLAYER_STATE_BASE_KEY, getPlayerStateStorageKey } from '../utils/playlistStorage';
 import { useOptionalUser } from './UserContext';
-import { userQueueInsertIndex } from './queue/queueModel';
+import { createQueueMutations } from './queue/queueMutations';
 import {
   queueBridge,
   QueueBridgeApi,
@@ -55,11 +55,6 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => `q_${queueClientPrefixRef.current}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}_${Math.random().toString(36).slice(2, 4)}`,
     []
   );
-  const ensureQueueSlotIds = useCallback(
-    (tracks: Track[]): Track[] => tracks.map(t => t.queueSlotId ? t : { ...t, queueSlotId: generateQueueSlotId() }),
-    [generateQueueSlotId]
-  );
-
   const [queue, setQueueState] = useState<Track[]>(() => {
     if (Array.isArray(savedPlayerState?.queue) && savedPlayerState.queue.length > 0) {
       const filtered = savedPlayerState.queue.filter((t: Track) => !isLegacyDemoTrack(t));
@@ -73,44 +68,37 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return 0;
   });
 
-  // Latest-value mirrors (also served upward via queueBridge).
+  // Queue mutations write these mirrors before publishing React state, so
+  // the next mutation in the same tick always sees the latest queue/index.
   const queueRef = useRef(queue);
-  useEffect(() => { queueRef.current = queue; }, [queue]);
   const queueIndexRef = useRef(queueIndex);
-  useEffect(() => { queueIndexRef.current = queueIndex; }, [queueIndex]);
-
-  // Local mutators read queueRef/queueIndexRef to compute the next queue, so
-  // they must also write them synchronously. The effects above only catch up
-  // after React renders: two mutations in the same tick (a remote Jam add
-  // followed by a local remove, Add-to-Queue then Play Next from one menu
-  // action) used to read the same stale snapshot, and the second write
-  // silently dropped the first.
-  const commitQueue = useCallback((next: Track[]) => {
-    queueRef.current = next;
-    setQueueState(next);
-  }, []);
-  const setQueueIndexState = useCallback((i: number) => {
-    const next = Math.max(0, i);
-    queueIndexRef.current = next;
-    setQueueIndex(next);
-  }, []);
-
-  // Public setter always ensures slot ids. The functional form is applied to
-  // queueRef (always the latest committed-or-pending queue, see commitQueue)
-  // rather than deferred into React's updater queue, so a read of queueRef in
-  // the same tick (Playback's bridge does this) sees the new queue.
-  const setQueue = useCallback((newQueue: Track[] | ((prev: Track[]) => Track[])) => {
-    const next = typeof newQueue === 'function' ? newQueue(queueRef.current) : newQueue;
-    commitQueue(next.map((t: Track) => t.queueSlotId ? t : { ...t, queueSlotId: generateQueueSlotId() }));
-  }, [commitQueue, generateQueueSlotId]);
-
-  // V11: flag to suppress Jam broadcast when applying remote queue changes (prevents echo).
-  const suppressJamBroadcastRef = useRef(false);
-  const applyRemoteQueueUpdate = useCallback((updater: (prev: Track[]) => Track[]) => {
-    suppressJamBroadcastRef.current = true;
-    commitQueue(updater(queueRef.current).map(t => t.queueSlotId ? t : { ...t, queueSlotId: generateQueueSlotId() }));
-    setTimeout(() => { suppressJamBroadcastRef.current = false; }, 0);
-  }, [commitQueue, generateQueueSlotId]);
+  const { commitQueue, setQueueIndex: setQueueIndexState, setQueue, addToQueue,
+    addTracksToQueue, insertNext, insertNextTracks, removeFromQueue, reorderQueue,
+    applyRemoteQueueUpdate } = useMemo(() => createQueueMutations({
+    queue: queueRef,
+    index: queueIndexRef,
+    createSlotId: generateQueueSlotId,
+    createTrackId: () => `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    publishQueue: setQueueState,
+    publishIndex: setQueueIndex,
+    onChange(change) {
+      try {
+        switch (change.type) {
+          case 'insert': {
+            const refs = change.tracks.map(({ id, queueSlotId, t, a }) => ({ trackId: id, queueSlotId, t, a }));
+            window.__sadda_jam_queue_insert?.({ refs, at: change.at });
+            break;
+          }
+          case 'remove': window.__sadda_jam_queue_remove?.({ queueSlotId: change.queueSlotId }); break;
+          case 'reorder': {
+            const { fromIndex, toIndex, queueSlotId } = change;
+            window.__sadda_jam_queue_reorder?.({ fromIndex, toIndex, queueSlotId });
+            break;
+          }
+        }
+      } catch { /* Jam broadcasts are best-effort. */ }
+    },
+  }), [generateQueueSlotId]);
 
   // ── Player-state persistence (debounced, per active account) ────────────
   // Playback hands us the non-queue half of the snapshot; queue changes
@@ -267,111 +255,6 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
      
   }, [activeUserIdKey]);
-
-  // ── Queue operations (unchanged behavior; Jam broadcast kept) ────────────
-  // Spotify-style user queue (context/queue/queueModel.ts): "Add to queue"
-  // lands after the current track and any earlier user-queued tracks — not
-  // after the whole album — and is flagged so it survives a context change.
-  // Jam gets a positional insert so every member keeps the same order.
-  const addTracksToQueue = useCallback((tracks: Track[]) => {
-    if (!tracks || tracks.length === 0) return;
-    const slotted = tracks.map(t => ({
-      ...t,
-      id: t.id || `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      queueSlotId: t.queueSlotId || generateQueueSlotId(),
-      queuedByUser: true,
-    }));
-    const prev = queueRef.current;
-    const at = userQueueInsertIndex(prev, queueIndexRef.current);
-    const next = [...prev];
-    next.splice(at, 0, ...slotted);
-    commitQueue(next);
-    if (!suppressJamBroadcastRef.current) {
-      try {
-        const refs = slotted.map(s => ({ trackId: s.id, queueSlotId: s.queueSlotId, t: s.t, a: s.a }));
-        window.__sadda_jam_queue_insert?.({ refs, at });
-      } catch {}
-    }
-  }, [commitQueue, generateQueueSlotId]);
-
-  const addToQueue = useCallback((track: Track) => {
-    addTracksToQueue([track]);
-  }, [addTracksToQueue]);
-
-  const removeFromQueue = useCallback((queueSlotId: string) => {
-    const prev = queueRef.current;
-    const idx = prev.findIndex(t => t.queueSlotId === queueSlotId);
-    if (idx === -1) return;
-    const curIdx = queueIndexRef.current;
-    const next = prev.filter(t => t.queueSlotId !== queueSlotId);
-    commitQueue(next);
-    // Keep queueIndex coherent when removing before the current track.
-    if (idx < curIdx) setQueueIndexState(Math.max(0, curIdx - 1));
-    if (!suppressJamBroadcastRef.current) {
-      try { window.__sadda_jam_queue_remove?.({ queueSlotId }); } catch {}
-    }
-  }, [commitQueue, setQueueIndexState]);
-
-  // "Play next": top of the user queue, right after the current track.
-  const insertNext = useCallback((track: Track) => {
-    const slotId = generateQueueSlotId();
-    const trackWithSlot: Track = {
-      ...track,
-      id: track.id || `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      queueSlotId: track.queueSlotId || slotId,
-      queuedByUser: true,
-    };
-    const prev = queueRef.current;
-    const at = Math.min(prev.length, Math.max(0, queueIndexRef.current + 1));
-    const next = [...prev];
-    next.splice(at, 0, trackWithSlot);
-    commitQueue(next);
-    if (!suppressJamBroadcastRef.current) {
-      try { window.__sadda_jam_queue_insert?.({ refs: [{ trackId: trackWithSlot.id, queueSlotId: trackWithSlot.queueSlotId, t: trackWithSlot.t, a: trackWithSlot.a }], at }); } catch {}
-    }
-  }, [commitQueue, generateQueueSlotId]);
-
-  const insertNextTracks = useCallback((tracks: Track[]) => {
-    if (!tracks || tracks.length === 0) return;
-    const slotted = tracks.map(t => ({
-      ...t,
-      id: t.id || `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      queueSlotId: t.queueSlotId || generateQueueSlotId(),
-      queuedByUser: true,
-    }));
-    const prev = queueRef.current;
-    const at = Math.min(prev.length, Math.max(0, queueIndexRef.current + 1));
-    const next = [...prev];
-    next.splice(at, 0, ...slotted);
-    commitQueue(next);
-    if (!suppressJamBroadcastRef.current) {
-      try {
-        const refs = slotted.map(s => ({ trackId: s.id, queueSlotId: s.queueSlotId, t: s.t, a: s.a }));
-        window.__sadda_jam_queue_insert?.({ refs, at });
-      } catch {}
-    }
-  }, [commitQueue, generateQueueSlotId]);
-
-  const reorderQueue = useCallback((fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex) return;
-    const prev = queueRef.current;
-    if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return;
-    const list = [...prev];
-    const [moved] = list.splice(fromIndex, 1);
-    if (!moved) return;
-    list.splice(toIndex, 0, moved);
-    // queueIndex is position/tiebreaker only — follow the current track's slotId.
-    const curIdx = queueIndexRef.current;
-    const curSlot = prev[curIdx]?.queueSlotId;
-    commitQueue(list);
-    if (curSlot) {
-      const newIdx = list.findIndex(t => t.queueSlotId === curSlot);
-      if (newIdx !== -1 && newIdx !== curIdx) setQueueIndexState(newIdx);
-    }
-    if (!suppressJamBroadcastRef.current) {
-      try { window.__sadda_jam_queue_reorder?.({ fromIndex, toIndex, queueSlotId: moved.queueSlotId }); } catch {}
-    }
-  }, [commitQueue, setQueueIndexState]);
 
   // Upward bridge: Playback reads/advances the queue without waiting on renders.
   queueBridge.current = {

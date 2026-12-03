@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach } from 'bun:test';
 import { resourceKey } from './resourceKey';
 import { RESOURCE_POLICY } from './policy';
 import { upsertTrack, getTrack, entityStats, resetEntityStoreForTests } from './entityStore';

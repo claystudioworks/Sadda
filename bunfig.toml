@@ -1,3 +1,6 @@
 [run]
 # Run package CLIs with Bun even when their shebang names Node.js.
 bun = true
+
+[test]
+preload = ["./scripts/test-logic.ts"]
