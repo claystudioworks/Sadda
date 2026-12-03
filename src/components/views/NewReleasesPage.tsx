@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { YTMusicService, YTMPlaylistItem } from '../../services/ytMusicService';
-import { TauriBackendService } from '../../utils/tauriBackend';
-import { getCatalogTopCharts, CatalogChartData, normalizeLastFmImageUrl } from '../../services/catalogService';
-import { useCachedData } from '../../hooks/useCachedData';
-import { CACHE_TTL } from '../../utils/dataCache';
+import { YouTubeService } from '../../services/youtubeService';
+import { normalizeLastFmImageUrl } from '../../services/catalogService';
+import { catalogChartsQuery } from '../../services/catalog/charts';
+import { useQuery } from '@tanstack/react-query';
 import { SFSymbol } from '../icons/SFSymbol';
 import { Art } from '../common/Art';
 import { ReleaseTypeBadge } from '../common/ReleaseTypeBadge';
@@ -35,17 +35,8 @@ export const NewReleasesPage: React.FC = () => {
   const isRtl = language === 'ar';
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
 
-  const { data: releaseData, isLoading: loading } = useCachedData(
-    'ytmusic_new_releases_v2',
-    () => YTMusicService.getNewReleases(),
-    { ttlMs: CACHE_TTL.NEW_RELEASES }
-  );
-
-  const { data: charts } = useCachedData<CatalogChartData>(
-    'catalog_top_charts_v2',
-    getCatalogTopCharts,
-    { ttlMs: CACHE_TTL.CHARTS }
-  );
+  const { data: releaseData, isLoading: loading } = useQuery(YTMusicService.newReleasesQuery());
+  const { data: charts } = useQuery(catalogChartsQuery());
 
   const featured = releaseData?.featured || [];
   const albums = releaseData?.albums || [];
@@ -61,9 +52,7 @@ export const NewReleasesPage: React.FC = () => {
     const listId = stripVlPrefix(pl.id);
     setResolvingPlId(pl.id);
     try {
-      const tracks = await TauriBackendService.resolveYouTubePlaylist(
-        `https://music.youtube.com/playlist?list=${listId}`
-      );
+      const tracks = await YouTubeService.getCatalogPlaylistTracks(listId);
       if (!tracks || tracks.length === 0) {
         showToast(isRtl ? 'تعذر تحميل هذه القائمة' : 'Could not load this playlist', 'error');
         return;

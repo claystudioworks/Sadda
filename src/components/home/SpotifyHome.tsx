@@ -1,5 +1,6 @@
 import { useUser } from '../../context/UserContext';
-import { LruCache } from '../../lib/lruCache';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { accountQueryKey } from '../../services/queryClient';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { usePlayerStatic } from '../../context/PlayerContext';
@@ -8,7 +9,6 @@ import {
   spotifySonoraHome,
   spotifySonoraHomePage,
   spotifySonoraAlbumTracks,
-  type SpotifyHomeFeed,
   type SpotifyHomeItem,
   type SpotifyHomeSection,
 } from '../../utils/backend/spotify';
@@ -16,8 +16,6 @@ import { isTauriEnvironment, TauriBackendService } from '../../utils/tauriBacken
 import { loadSpotifyPlaylist } from '../../utils/spotifyBrowse';
 import { Art } from '../common/Art';
 import { SFSymbol } from '../icons/SFSymbol';
-
-const categoryCache = new LruCache<SpotifyHomeSection[]>({ max: 24, ttlMs: 300_000 });
 
 interface SpotifyHomeProps {
   categoryId?: string;
@@ -98,91 +96,78 @@ function SpotifyRail({ section, onActivate }: {
 export function SpotifyHome({ onAvailable, onInspectArtist, categoryId, onOpenCategory, onBack }: SpotifyHomeProps) {
   const { openMix } = usePlayerStatic();
   const { user } = useUser();
-  const [feed, setFeed] = useState<SpotifyHomeFeed | null>(null);
-  const [page, setPage] = useState<{ title: string; sections: SpotifyHomeSection[] } | null>(null);
-  const [retry, setRetry] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const client = useQueryClient();
+  const [localCategory, setLocalCategory] = useState<{ id: string; title: string; account: string } | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
   const activation = useRef(0);
-
-  useEffect(() => () => {
-    activation.current += 1;
-    onAvailable(false);
-  }, [onAvailable]);
-
+  const spotifyScope = user.spotifyConnected ? user.spotifyUsername : null;
+  const localPage = localCategory?.account === user.id ? localCategory : null;
+  const category = categoryId || localPage?.id;
+  const desktop = isTauriEnvironment();
+  const home = useQuery({
+    queryKey: accountQueryKey(user.id, 'spotify', spotifyScope, 'home'),
+    queryFn: () => spotifySonoraHome(), enabled: desktop && !categoryId,
+  });
+  const categoryQuery = useQuery({
+    queryKey: accountQueryKey(user.id, 'spotify', spotifyScope, 'category', category),
+    queryFn: () => spotifySonoraHomePage(category || ''), enabled: desktop && !!category,
+  });
+  const feed = categoryId ? undefined : home.data;
+  const page = category && categoryQuery.data ? { title: categoryId ? 'Spotify' : localPage?.title || 'Spotify', sections: categoryQuery.data } : null;
+  const currentQuery = category ? categoryQuery : home;
+  const busy = opening || currentQuery.isFetching;
+  const error = openError || (currentQuery.isError ? `Could not refresh Spotify ${category ? 'category' : 'Home'}.` : null);
+  const available = !!page || !!feed?.sections.length || !!feed?.recent.length;
+  useEffect(() => { onAvailable(available); }, [available, onAvailable]);
+  useEffect(() => () => onAvailable(false), [onAvailable]);
   useEffect(() => {
-    if (!isTauriEnvironment()) {
-      setFeed(null);
-      setPage(null);
-      onAvailable(false);
-      return;
-    }
-    let cancelled = false;
-    setBusy(true);
-    if (categoryId) {
-      const cacheKey = user.id + ':' + categoryId;
-      const cached = categoryCache.get(cacheKey);
-      if (cached) {
-        setPage({ title: 'Spotify', sections: cached });
-        onAvailable(true);
-      }
-      spotifySonoraHomePage(categoryId).then(sections => {
-        if (cancelled) return;
-        categoryCache.set(cacheKey, sections);
-        setPage({ title: 'Spotify', sections });
-        setError(null);
-        onAvailable(true);
-      }).catch(() => { if (!cancelled) setError('Could not refresh Spotify category.'); })
-        .finally(() => { if (!cancelled) setBusy(false); });
-      return () => { cancelled = true; };
-    }
-    spotifySonoraHome().then(result => {
-      if (cancelled) return;
-      setFeed(result);
-      setPage(null);
-      setError(null);
-      onAvailable(result.sections.length > 0 || result.recent.length > 0);
-    }).catch(() => {
-      if (cancelled) return;
-      setError('Could not refresh Spotify Home.');
-    }).finally(() => { if (!cancelled) setBusy(false); });
-    return () => { cancelled = true; };
-  }, [retry, onAvailable, categoryId, user.id]);
+    setLocalCategory(null);
+    setOpening(false);
+    setOpenError(null);
+    return () => { activation.current += 1; };
+  }, [user.id, spotifyScope, categoryId]);
 
   const activate = useCallback(async (item: SpotifyHomeItem) => {
     if (busy) return;
     const request = ++activation.current;
     const isCurrent = () => activation.current === request;
-    setError(null);
+    setOpenError(null);
     if (item.kind === 'artist') {
       onInspectArtist(item.title);
       return;
     }
     if (item.kind === 'page') {
       if (onOpenCategory) { onOpenCategory(item.id); return; }
-      setBusy(true);
+      setOpening(true);
       try {
-        const sections = await spotifySonoraHomePage(item.id);
+        const sections = await client.fetchQuery({
+          queryKey: accountQueryKey(user.id, 'spotify', spotifyScope, 'category', item.id),
+          queryFn: () => spotifySonoraHomePage(item.id),
+        });
         if (!sections.some(section => section.items.length)) throw new Error('Empty Spotify page');
-        if (isCurrent()) setPage({ title: item.title, sections });
+        if (isCurrent()) setLocalCategory({ id: item.id, title: item.title, account: user.id });
       } catch {
-        if (isCurrent()) setError(`Could not open ${item.title}.`);
-      } finally { if (isCurrent()) setBusy(false); }
+        if (isCurrent()) setOpenError(`Could not open ${item.title}.`);
+      } finally { if (isCurrent()) setOpening(false); }
       return;
     }
-    setBusy(true);
+    setOpening(true);
     try {
       if (item.kind === 'playlist') {
-        const mix = await loadSpotifyPlaylist(item, item.subtitle || 'Spotify');
+        const mix = await loadSpotifyPlaylist(user, item, item.subtitle || 'Spotify');
         if (isCurrent()) openMix(mix);
         return;
       }
-      let tracks = await spotifySonoraAlbumTracks(item.id).catch(() => []);
-      if (!isCurrent()) return;
-      if (tracks.length === 0) {
-        const url = `https://open.spotify.com/${item.kind}/${item.id}`;
-        tracks = (await TauriBackendService.fetchSpotifyPlaylistDetails(url))?.tracks || [];
-      }
+      const tracks = await client.fetchQuery({
+        queryKey: accountQueryKey(user.id, 'spotify', spotifyScope, 'tracks', item.kind, item.id),
+        queryFn: async () => {
+          const tracks = await spotifySonoraAlbumTracks(item.id).catch(() => []);
+          if (tracks.length) return tracks;
+          const url = `https://open.spotify.com/${item.kind}/${item.id}`;
+          return (await TauriBackendService.fetchSpotifyPlaylistDetails(url))?.tracks || [];
+        },
+      });
       if (!isCurrent()) return;
       if (tracks.length === 0) throw new Error('Spotify returned no playable tracks');
       openMix({
@@ -195,13 +180,13 @@ export function SpotifyHome({ onAvailable, onInspectArtist, categoryId, onOpenCa
         tracks,
       });
     } catch {
-      if (isCurrent()) setError(`Could not open ${item.title}.`);
-    } finally { if (isCurrent()) setBusy(false); }
-  }, [busy, onInspectArtist, openMix, onOpenCategory]);
+      if (isCurrent()) setOpenError(`Could not open ${item.title}.`);
+    } finally { if (isCurrent()) setOpening(false); }
+  }, [busy, client, onInspectArtist, openMix, onOpenCategory, spotifyScope, user]);
 
   if (!feed && !page) {
     if (!categoryId && !onOpenCategory) return null;
-    return <div aria-busy={busy}>{error && <button type="button" className="text-sm text-link" onClick={() => setRetry(value => value + 1)}>{error} Try again</button>}</div>;
+    return <div aria-busy={busy}>{error && <button type="button" className="text-sm text-link" onClick={() => void currentQuery.refetch()}>{error} Try again</button>}</div>;
   }
   const sections = page?.sections ?? [
     ...((feed?.recent.length ?? 0) > 0 ? [{ title: 'Recently played on Spotify', items: feed?.recent ?? [] }] : []),
@@ -211,13 +196,13 @@ export function SpotifyHome({ onAvailable, onInspectArtist, categoryId, onOpenCa
     <div className="space-y-8" aria-busy={busy}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          {page && <button type="button" disabled={busy} onClick={() => onBack ? onBack() : setPage(null)} aria-label="Back to Spotify Home"
+          {page && <button type="button" disabled={busy} onClick={() => onBack ? onBack() : setLocalCategory(null)} aria-label="Back to Spotify Home"
             className="flex size-7 items-center justify-center rounded-full border border-line bg-surface-hover text-ink">
             <SFSymbol name="chevron.left" className="size-3.5" />
           </button>}
           <h1 className="font-special text-xl font-semibold text-ink">{page?.title || 'Spotify for you'}</h1>
         </div>
-        {!page && <button type="button" disabled={busy} onClick={() => setRetry(value => value + 1)} className="text-xs text-ink-muted hover:text-ink">Refresh</button>}
+        {!page && <button type="button" disabled={busy} onClick={() => void currentQuery.refetch()} className="text-xs text-ink-muted hover:text-ink">Refresh</button>}
       </div>
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
       {sections.map((section, index) => <SpotifyRail key={`${section.title}:${index}`} section={section} onActivate={activate} />)}

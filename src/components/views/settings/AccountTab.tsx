@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useUser } from '../../../context/UserContext';
+import { fetchTransientQuery } from '../../../services/queryClient';
 
 import { usePlayerStatic } from '../../../context/PlayerContext';
 
@@ -23,22 +25,24 @@ import { NormalizationLevel, loadNormalizationLevel, saveNormalizationLevel } fr
 
 
 const log = createLogger('SettingsAccountTab');
+const searchSourcesKey = ['settings', 'search-sources'] as const;
+const searchSourceKeys = [
+  'search_source_spotify', 'search_source_youtube', 'search_source_soundcloud',
+  'search_source_itunes', 'search_source_subsonic', 'apple_enabled',
+] as const;
+type SearchSourceKey = typeof searchSourceKeys[number];
 
 /** Perf F1: image disk-cache size + Clear button (300 MB budget). */
 const ImageCacheRow: React.FC<{ language: string }> = ({ language }) => {
-  const [size, setSize] = useState<{ bytes: number; files: number } | null>(null);
-  const [clearing, setClearing] = useState(false);
-  useEffect(() => {
-    let live = true;
-    TauriBackendService.getImageCacheSize()
-      .then((s) => {
-        if (live) setSize(s);
-      })
-      .catch((err) => log.debug('Reading image cache size failed', err));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const client = useQueryClient();
+  const queryKey = ['settings', 'image-cache-size'];
+  const { data: size } = useQuery({
+    queryKey, queryFn: () => TauriBackendService.getImageCacheSize(), staleTime: 0,
+  });
+  const { mutate: clear, isPending: clearing } = useMutation({
+    mutationFn: () => TauriBackendService.clearImageCache(),
+    onSuccess: () => client.invalidateQueries({ queryKey }),
+  });
   const mb = size ? size.bytes / 1048576 : 0;
   return (
     <div className="flex items-center justify-between gap-3">
@@ -56,17 +60,7 @@ const ImageCacheRow: React.FC<{ language: string }> = ({ language }) => {
         variant="secondary"
         size="sm"
         disabled={clearing || !size || size.files === 0}
-        onClick={async () => {
-          setClearing(true);
-          try {
-            await TauriBackendService.clearImageCache();
-            setSize(await TauriBackendService.getImageCacheSize());
-          } catch {
-            /* error already logged; size display keeps old value */
-          } finally {
-            setClearing(false);
-          }
-        }}
+        onClick={() => clear()}
       >
         {clearing ? (language === 'ar' ? '…' : 'Clearing…') : language === 'ar' ? 'مسح الصور' : 'Clear cache'}
       </Button>
@@ -97,45 +91,33 @@ export const AccountTab: React.FC = () => {
   const [fsLyricsScale, setFsLyricsScale] = useState(() => { try { return parseFloat(localStorage.getItem('sadda_fullscreen_lyrics_scale') || '1') || 1; } catch { return 1; } });
   const [fsLyricsLayout, setFsLyricsLayout] = useState(readFullscreenLyricsLayout);
   const [karaokeOn, setKaraokeOn] = useState(() => { try { return localStorage.getItem('sadda_karaoke_lyrics') !== 'false'; } catch { return true; } });
-  const [appVersion, setAppVersion] = useState('');
-  useEffect(() => {
-    import('@tauri-apps/api/app').then(({ getVersion }) => {
-      getVersion().then((v) => setAppVersion(v)).catch((err) => log.debug('Reading app version failed', err));
-    }).catch((err) => log.debug('Loading app API failed', err));
-  }, []);
+  const { data: appVersion = '' } = useQuery({
+    queryKey: ['settings', 'app-version'],
+    queryFn: async () => (await import('@tauri-apps/api/app')).getVersion(),
+    staleTime: Infinity,
+  });
   const persistPref = (key: string, val: string) => { try { localStorage.setItem(key, val); } catch { /* noop */ } };
   const applyPrefs = async () => { try { const { applyDisplayPrefs } = await import('../../../utils/displayPrefs'); applyDisplayPrefs(); } catch { /* noop */ } };
-  const [sourceSpotify, setSourceSpotify] = useState(true);
-  const [sourceYoutube, setSourceYoutube] = useState(true);
-  const [sourceSoundCloud, setSourceSoundCloud] = useState(true);
-  const [sourceItunes, setSourceItunes] = useState(true);
-  const [sourceApple, setSourceApple] = useState(false);
-  const [sourceSubsonic, setSourceSubsonic] = useState(true);
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      // Perf F4: one batched read (was 7 sequential invokes + 4 fire-and-forget).
-      const vals = await TauriBackendService.getAppSettings([
-        'search_source_spotify', 'search_source_youtube', 'search_source_soundcloud',
-        'search_source_itunes', 'search_source_subsonic', 'apple_enabled',
-      ]);
-      const spVal = vals['search_source_spotify'] ?? null;
-      const ytVal = vals['search_source_youtube'] ?? null;
-      const scVal = vals['search_source_soundcloud'] ?? null;
-      const itVal = vals['search_source_itunes'] ?? null;
-
-      if (mounted) {
-        if (spVal !== null) setSourceSpotify(spVal !== 'false');
-        if (ytVal !== null) setSourceYoutube(ytVal !== 'false');
-        if (scVal !== null) setSourceSoundCloud(scVal !== 'false');
-        if (itVal !== null) setSourceItunes(itVal !== 'false');
-        setSourceApple(vals['apple_enabled'] === 'true');
-        const subsonicSourceVal = vals['search_source_subsonic'] ?? null;
-        if (subsonicSourceVal !== null) setSourceSubsonic(subsonicSourceVal !== 'false');
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
+  const client = useQueryClient();
+  const { data: searchSources, isPending: loadingSources } = useQuery({
+    queryKey: searchSourcesKey,
+    queryFn: () => TauriBackendService.getAppSettings([...searchSourceKeys]),
+    staleTime: 0,
+  });
+  const { mutate: saveSource, isPending: savingSource } = useMutation({
+    mutationFn: ({ key, checked }: { key: SearchSourceKey; checked: boolean }) =>
+      TauriBackendService.saveAppSetting(key, String(checked)),
+    onSuccess: async () => {
+      client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] === 'account' && queryKey[2] === 'search-results' });
+      await client.invalidateQueries({ queryKey: searchSourcesKey });
+    },
+    onError: (error) => log.warn('Saving search source failed', error),
+  });
+  const searchSourceSwitch = (key: SearchSourceKey) => ({
+    checked: key === 'apple_enabled' ? searchSources?.[key] === 'true' : searchSources?.[key] !== 'false',
+    disabled: loadingSources || savingSource,
+    onChange: (checked: boolean) => saveSource({ key, checked }),
+  });
   return (
     <>
           {/* General: appearance, language, window controls, Discord */}
@@ -573,11 +555,7 @@ export const AccountTab: React.FC = () => {
                   </div>
                 </div>
                 <Switch
-                  checked={sourceSpotify}
-                  onChange={(checked) => {
-                    setSourceSpotify(checked);
-                    TauriBackendService.saveAppSetting('search_source_spotify', checked ? 'true' : 'false');
-                  }}
+                  {...searchSourceSwitch('search_source_spotify')}
                   glass
                 />
               </div>
@@ -591,11 +569,7 @@ export const AccountTab: React.FC = () => {
                   </div>
                 </div>
                 <Switch
-                  checked={sourceYoutube}
-                  onChange={(checked) => {
-                    setSourceYoutube(checked);
-                    TauriBackendService.saveAppSetting('search_source_youtube', checked ? 'true' : 'false');
-                  }}
+                  {...searchSourceSwitch('search_source_youtube')}
                   glass
                 />
               </div>
@@ -609,11 +583,7 @@ export const AccountTab: React.FC = () => {
                   </div>
                 </div>
                 <Switch
-                  checked={sourceSoundCloud}
-                  onChange={(checked) => {
-                    setSourceSoundCloud(checked);
-                    TauriBackendService.saveAppSetting('search_source_soundcloud', checked ? 'true' : 'false');
-                  }}
+                  {...searchSourceSwitch('search_source_soundcloud')}
                   glass
                 />
               </div>
@@ -628,11 +598,7 @@ export const AccountTab: React.FC = () => {
                   </div>
                 </div>
                 <Switch
-                  checked={sourceApple}
-                  onChange={(checked) => {
-                    setSourceApple(checked);
-                    void TauriBackendService.saveAppSetting('apple_enabled', checked ? 'true' : 'false');
-                  }}
+                  {...searchSourceSwitch('apple_enabled')}
                   glass
                 />
               </div>
@@ -646,11 +612,7 @@ export const AccountTab: React.FC = () => {
                   </div>
                 </div>
                 <Switch
-                  checked={sourceItunes}
-                  onChange={(checked) => {
-                    setSourceItunes(checked);
-                    TauriBackendService.saveAppSetting('search_source_itunes', checked ? 'true' : 'false');
-                  }}
+                  {...searchSourceSwitch('search_source_itunes')}
                   glass
                 />
               </div>
@@ -667,11 +629,7 @@ export const AccountTab: React.FC = () => {
                   </div>
                 </div>
                 <Switch
-                  checked={sourceSubsonic}
-                  onChange={(checked) => {
-                    setSourceSubsonic(checked);
-                    TauriBackendService.saveAppSetting('search_source_subsonic', checked ? 'true' : 'false');
-                  }}
+                  {...searchSourceSwitch('search_source_subsonic')}
                   glass
                 />
               </div>
@@ -808,7 +766,7 @@ export const AccountTab: React.FC = () => {
                 <p className="text-xs text-ink-muted mt-0.5">{language === 'ar' ? 'لتقارير الأخطاء' : 'For bug reports'}</p>
               </div>
               <Button type="button" size="sm" variant="secondary" onClick={async () => {
-                const dir = await TauriBackendService.getLogDir();
+                const dir = await fetchTransientQuery(['device', 'log-directory'], () => TauriBackendService.getLogDir());
                 if (dir) { try { const { invoke } = await import('@tauri-apps/api/core'); await invoke('plugin:opener|open_path', { path: dir }); } catch { /* noop */ } }
               }}>{language === 'ar' ? 'فتح' : 'Open'}</Button>
             </div>

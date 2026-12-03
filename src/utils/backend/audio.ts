@@ -11,7 +11,9 @@ import { AudioResolverService } from '../../services/audio/audioResolver';
 import { traceEvent } from '../../services/audio/playbackTrace';
 import { AudioCacheService } from '../../services/audioCache';
 import { isAudioPreviewUrl } from '../trackSource';
-import { localFileToPlayableUrl } from '../localFile';
+import { localFileToPlayableUrl, looksLikeLocalFile } from '../localFile';
+import { getStoredAuthUserId } from '../playlistStorage';
+import { accountQueryKey, fetchTransientQuery, queryClient } from '../../services/queryClient';
 import { createLogger, redactUrl } from '../logger';
 import { TauriBackendService, isTauriEnvironment } from '../tauriBackend';
 import { resolveStreamId } from '../streamKey';
@@ -472,7 +474,19 @@ export function prefetchAudioStream(track: Track): void {
     });
   }
 
-export async function fetchLyrics(track: Track): Promise<LyricsResult> {
+export function fetchLyrics(track: Track): Promise<LyricsResult> {
+  const scope = accountQueryKey(getStoredAuthUserId() ?? 'local', 'lyrics', 'track');
+  if (track.isUserEdited || [track.id, track.audioUrl].some(ref => ref && (/^(local_|file:|blob:|sub_)/.test(ref) || looksLikeLocalFile(ref)))) {
+    return fetchTransientQuery(scope, () => loadLyrics(track));
+  }
+  return queryClient.fetchQuery({
+    queryKey: [...scope, track.id, track.t, track.a, track.durationSec],
+    queryFn: () => loadLyrics(track),
+    staleTime: ({ state }) => state.data?.instrumental || state.data?.plainLyrics || state.data?.syncedLyrics?.length ? 5 * 60_000 : 0,
+  });
+}
+
+async function loadLyrics(track: Track): Promise<LyricsResult> {
     if (isTauriEnvironment()) {
       log.debug('fetchLyrics: Tauri path', { title: track.t, artist: track.a });
       try {

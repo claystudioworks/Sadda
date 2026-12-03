@@ -10,6 +10,7 @@ import { usePlayback } from '../PlaybackContext';
 import { useQueue } from '../QueueContext';
 import { createLogger } from '../../utils/logger';
 import { likedNameKey } from '../../utils/identity';
+import { accountQueryKey, queryClient } from '../../services/queryClient';
 
 const log = createLogger('Library');
 
@@ -112,29 +113,29 @@ export function useLibraryLikes({ activeUserId, activeUserIdKey }: { activeUserI
 
     (async () => {
       try {
-        const sqliteLikes = await TauriBackendService.getAppSetting(storageKey);
-        if (!isMounted) return;
-        if (sqliteLikes) {
-          const parsed = JSON.parse(sqliteLikes);
-          if (Array.isArray(parsed)) {
-            setLikedTracks(parsed);
-            saveLikedTracksToStorage(parsed, userId);
-          }
-        } else {
-          let migrated: Track[] | null = null;
-          try {
-            const legacyRaw =
-              localStorage.getItem(LIKED_TRACKS_BASE_KEY) ||
-              (await TauriBackendService.getAppSetting(LIKED_TRACKS_BASE_KEY));
-            if (legacyRaw) {
-              const parsedLegacy = JSON.parse(legacyRaw);
-              if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) migrated = parsedLegacy;
+        const { tracks, legacy } = await queryClient.fetchQuery({
+          queryKey: accountQueryKey(userId, 'library', 'likes-hydration'),
+          staleTime: 0,
+          gcTime: 0,
+          queryFn: async () => {
+            const saved = await TauriBackendService.getAppSetting(storageKey);
+            if (saved) {
+              const parsed: unknown = JSON.parse(saved);
+              return { tracks: Array.isArray(parsed) ? parsed as Track[] : null, legacy: false };
             }
-          } catch { /* ignore migration failures */ }
-          if (migrated && isMounted) {
-            setLikedTracks(migrated);
-            saveLikedTracksToStorage(migrated, userId);
-          }
+            try {
+              const raw = localStorage.getItem(LIKED_TRACKS_BASE_KEY) || await TauriBackendService.getAppSetting(LIKED_TRACKS_BASE_KEY);
+              const parsed: unknown = raw ? JSON.parse(raw) : null;
+              return { tracks: Array.isArray(parsed) && parsed.length ? parsed as Track[] : null, legacy: true };
+            } catch { return { tracks: null, legacy: true }; }
+          },
+        });
+        if (!isMounted) return;
+        if (tracks) {
+          setLikedTracks(tracks);
+          saveLikedTracksToStorage(tracks, userId);
+        }
+        if (legacy) {
           try { localStorage.removeItem(LIKED_TRACKS_BASE_KEY); } catch { }
           try { localStorage.removeItem(`sadda_setting_${LIKED_TRACKS_BASE_KEY}`); } catch { }
         }

@@ -1,6 +1,6 @@
 import { parseCatalogQuery } from '../utils/catalogSearchQuery';
 import { pickTrackArtist } from '../utils/trackArtists';
-import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback, useDeferredValue, startTransition } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue, startTransition } from 'react';
 import {
   Track,
   NavView,
@@ -26,7 +26,8 @@ import { getTrackSource, isSoundCloudTrack } from '../utils/trackSource';
 import { fuseAndDeduplicateTracks, scoreAndRankTracks } from '../utils/trackDedup';
 
 import { createLogger } from '../utils/logger';
-import { LruCache } from '../lib/lruCache';
+import { accountQueryKey, fetchTransientQuery, queryClient } from '../services/queryClient';
+import { useOptionalUser } from './UserContext';
 import { pushSearchHistory, cleanSearchHistory, SEARCH_HISTORY_COMMIT_MS } from '../lib/searchHistory';
 import { libraryBridge } from './bridges';
 import { windowHistoryForPersist, isValidEntry } from '../navigation/routes';
@@ -59,8 +60,10 @@ interface SearchCacheEntry {
   artists: Array<{ name: string; image: string; listeners?: string; id?: string }>;
   albums: CatalogAlbumItem[];
   didYouMean: FuzzyCorrection | null;
-  timestamp: number;
+  fromUnified?: boolean;
 }
+
+const SEARCH_STALE_TIME = 300_000;
 
 export interface NavigationValue {
   currentView: NavView;
@@ -383,14 +386,25 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [searchPlaylist, setSearchPlaylist] = useState<SharedPlaylistResult | null>(null);
   const [sectionedSearch, setSectionedSearch] = useState<UnifiedSearchSectionedResponse | null>(null);
   const [didYouMean, setDidYouMean] = useState<FuzzyCorrection | null>(null);
-  // Bounded LRU + TTL (5 min, 50 entries) — one shared cache class, no
-  // hand-rolled Map eviction (see lib/lruCache.ts).
-  const searchCacheRef = useRef(new LruCache<SearchCacheEntry>({ max: 50, ttlMs: 300_000 }));
+  const searchAccount = useOptionalUser()?.user.id ?? 'local';
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchNonce, setSearchNonce] = useState(0);
-  const retrySearch = useCallback(() => setSearchNonce((n) => n + 1), []);
+  const retrySearch = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: accountQueryKey(searchAccount, 'search-results'), refetchType: 'none' });
+    setSearchNonce((n) => n + 1);
+  }, [searchAccount]);
   const searchRequestIdRef = useRef(0);
+  useLayoutEffect(() => {
+    searchRequestIdRef.current += 1;
+    setSearchResults([]);
+    setSearchArtists([]);
+    setSearchAlbums([]);
+    setSearchPlaylist(null);
+    setSectionedSearch(null);
+    setDidYouMean(null);
+    setSearchError(null);
+  }, [searchAccount]);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -535,8 +549,13 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return;
       }
 
-      const cacheKey = q.toLowerCase();
-      const cached = searchCacheRef.current.get(cacheKey);
+      const searchScope = accountQueryKey(searchAccount, 'search-results');
+      const readLink = <T,>(load: (signal: AbortSignal) => Promise<T>) => fetchTransientQuery(searchScope, load);
+      const directLink = /(?:https?:\/\/|(?:youtube\.com|youtu\.be|soundcloud\.com|spotify\.com|bandcamp\.com)\/|spotify:)/i.test(q) || !!parseSaddaPlaylistLink(q);
+      const cacheKey = [...searchScope, q.toLowerCase()];
+      const cachedState = directLink ? undefined : queryClient.getQueryState<SearchCacheEntry>(cacheKey);
+      const cached = cachedState && !cachedState.isInvalidated && Date.now() - cachedState.dataUpdatedAt < SEARCH_STALE_TIME
+        ? cachedState.data : undefined;
       if (cached) {
         log.info('Search cache hit', { query: q });
         applySearchPayload(cached.tracks, cached.artists, cached.albums, q, cached.sectioned, cached.didYouMean);
@@ -548,7 +567,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // 1. YouTube Link Handler
       if (q.includes('youtube.com') || q.includes('youtu.be')) {
         try {
-          const ytTracks = await TauriBackendService.searchTracks(q);
+          const ytTracks = await readLink(() => TauriBackendService.searchTracks(q));
           if (ytTracks && ytTracks.length > 0) {
             applySearchPayload(ytTracks.map(cleanTrackMetadata), [], [], q);
             return;
@@ -561,7 +580,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // 1b. Bandcamp Link Handler (via unified yt-dlp extractor)
       if (TauriBackendService.isBandcampUrl(q)) {
         try {
-          const resolved = await TauriBackendService.resolveStreamUrl(q);
+          const resolved = await readLink(() => TauriBackendService.resolveStreamUrl(q));
           if (resolved && resolved.streamUrl) {
             const durSec = resolved.durationSec && resolved.durationSec > 0 ? Math.floor(resolved.durationSec) : undefined;
             const { artist: cleanA, title: cleanT } = extractRealArtistAndTitle(resolved.artist, resolved.title);
@@ -586,7 +605,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // 2. SoundCloud Link Handler
       if (SoundCloudService.isSoundCloudUrl(q)) {
         try {
-          const scData = await SoundCloudService.resolveSoundCloudLink(q);
+          const scData = await readLink(() => SoundCloudService.resolveSoundCloudLink(q));
           if (scData && scData.tracks.length > 0) {
             applySearchPayload(scData.tracks.map(cleanTrackMetadata), [], [], q);
             return;
@@ -603,7 +622,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           if (lowerQ.includes('/track/') || lowerQ.startsWith('spotify:track:')) {
             const trackId = q.split(/\/track\//i)[1]?.split('?')[0]?.split('/')[0] || q.replace('spotify:track:', '');
             if (trackId) {
-              const spTrack = await TauriBackendService.resolveSpotifyWebTrack(trackId);
+              const spTrack = await readLink(() => TauriBackendService.resolveSpotifyWebTrack(trackId));
               if (spTrack) {
                 const cleaned = cleanTrackMetadata(spTrack);
                 applySearchPayload([cleaned], [], [], q);
@@ -611,8 +630,10 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               }
             }
           } else if (lowerQ.includes('/playlist/') || lowerQ.includes('/album/') || lowerQ.startsWith('spotify:playlist:') || lowerQ.startsWith('spotify:album:')) {
-            const details = await TauriBackendService.fetchSpotifyPlaylistDetails(q);
-            const spTracks = details?.tracks || await TauriBackendService.fetchSpotifyPlaylist(q);
+            const { details, tracks: spTracks } = await readLink(async () => {
+              const details = await TauriBackendService.fetchSpotifyPlaylistDetails(q);
+              return { details, tracks: details?.tracks || await TauriBackendService.fetchSpotifyPlaylist(q) };
+            });
             if (spTracks && spTracks.length > 0) {
               const isAlbum = lowerQ.includes('/album/') || lowerQ.startsWith('spotify:album:');
               const rawPlaylistTitle = (details?.title || '').trim().toLowerCase();
@@ -637,7 +658,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               applySearchPayload(cleanedTracks, [], albumItem, q);
 
               const trackFallbackCover = isAlbum ? coverUrl : undefined;
-              enrichTracksWithArtwork(cleanedTracks, trackFallbackCover).then((enriched) => {
+              void readLink(() => enrichTracksWithArtwork(cleanedTracks, trackFallbackCover)).then((enriched) => {
                 applySearchPayload(enriched, [], albumItem, q);
               }).catch((err) => log.debug('Search artwork enrichment failed', err));
 
@@ -653,11 +674,10 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const saddaPlaylistId = parseSaddaPlaylistLink(q);
       if (saddaPlaylistId) {
         try {
-          const shared = await resolveSharedPlaylistFromLink(q);
+          const shared = await readLink(signal => resolveSharedPlaylistFromLink(q, signal));
           if (shared && shared.tracks.length > 0) {
             log.info('Sadda playlist link resolved', { playlistId: saddaPlaylistId, tracks: shared.tracks.length });
-            applySearchPayload(shared.tracks.map(cleanTrackMetadata), [], [], q);
-            setSearchPlaylist(shared);
+            if (applySearchPayload(shared.tracks.map(cleanTrackMetadata), [], [], q)) setSearchPlaylist(shared);
             return;
           }
           log.warn('Sadda playlist link not found on backend', { playlistId: saddaPlaylistId });
@@ -667,19 +687,9 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
 
       // 5. Unified Intent-Based Search Engine (Tauri Rust backend)
-      log.time('search.unified');
-      try {
-        let initialPending = true;
-        if (isTauriEnvironment()) {
-          void TauriBackendService.searchYouTubeMusicWeb(q, 12).then(tracks => {
-            if (!initialPending || !isLatestSearch() || !tracks.length) return;
-            applySearchPayload(tracks, [], []);
-          }).catch(() => { /* The full catalog search can still complete. */ });
-        }
-        const unifiedSectioned = await TauriBackendService.searchUnified(q, searchHistoryRef.current)
-          .finally(() => { initialPending = false; });
-
-        if (unifiedSectioned && isLatestSearch()) {
+      const executeSearch = async (): Promise<SearchCacheEntry> => {
+        const unifiedSectioned = await TauriBackendService.searchUnified(q, searchHistoryRef.current);
+        if (unifiedSectioned) {
           const sectionedTracks = (unifiedSectioned.tracks || []).map(cleanTrackMetadata);
           const sectionedArtists = (unifiedSectioned.artists || []).map(a => ({
             name: a.name,
@@ -695,38 +705,14 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             releaseDate: alb.release_year,
           }));
 
-          searchCacheRef.current.set(cacheKey, {
+          return {
             sectioned: unifiedSectioned,
             tracks: sectionedTracks,
             artists: sectionedArtists,
             albums: sectionedAlbums,
             didYouMean: unifiedSectioned.did_you_mean || null,
-            timestamp: Date.now(),
-          });
-
-          applySearchPayload(
-            sectionedTracks,
-            sectionedArtists,
-            sectionedAlbums,
-            q,
-            unifiedSectioned,
-            unifiedSectioned.did_you_mean
-          );
-
-          // Background Prefetch for #1 Ranked Candidate if confidence >= 0.75
-          if (sectionedTracks.length > 0) {
-            const topCandidate = sectionedTracks[0];
-            const confScore = typeof topCandidate.artistConfidence === 'number'
-              ? topCandidate.artistConfidence
-              : topCandidate.confidence === 'high' ? 1.0 : 0.35;
-
-            if (confScore >= 0.75) {
-              TauriBackendService.prefetchAudioStream(topCandidate);
-            }
-          }
-
-          log.timeEnd('search.unified');
-          return;
+            fromUnified: true,
+          };
         }
 
         // Fallback for Web environment: parallel multi-source dispatch + client composite scoring
@@ -841,21 +827,35 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           did_you_mean: null
         };
 
-        searchCacheRef.current.set(cacheKey, {
-          sectioned: clientSectioned,
-          tracks: rankedTracks,
-          artists: uniqueArtists,
-          albums: uniqueAlbums,
-          didYouMean: null,
-          timestamp: Date.now(),
-        });
+        return { sectioned: clientSectioned, tracks: rankedTracks, artists: uniqueArtists, albums: uniqueAlbums, didYouMean: null };
+      };
 
-        applySearchPayload(rankedTracks, uniqueArtists, uniqueAlbums, q, clientSectioned, null);
-
-        log.timeEnd('search.unified');
+      if (!isLatestSearch()) return;
+      let initialPending = true;
+      log.time('search.unified');
+      try {
+        if (isTauriEnvironment()) {
+          const preview = directLink ? readLink(() => TauriBackendService.searchYouTubeMusicWeb(q, 12))
+            : queryClient.fetchQuery({
+              queryKey: [...cacheKey, 'preview'], queryFn: () => TauriBackendService.searchYouTubeMusicWeb(q, 12),
+              staleTime: 60_000, gcTime: 60_000,
+            });
+          void preview.then(tracks => {
+            if (initialPending && isLatestSearch() && tracks.length) applySearchPayload(tracks, [], []);
+          }).catch(() => { /* The full catalog search can still complete. */ });
+        }
+        const result = await (directLink ? readLink(executeSearch) : queryClient.fetchQuery({
+          queryKey: cacheKey, queryFn: executeSearch, staleTime: SEARCH_STALE_TIME, gcTime: SEARCH_STALE_TIME,
+        }));
+        const applied = applySearchPayload(result.tracks, result.artists, result.albums, q, result.sectioned, result.didYouMean);
+        const top = result.fromUnified && result.tracks[0];
+        if (applied && top) {
+          const confidence = typeof top.artistConfidence === 'number'
+            ? top.artistConfidence : top.confidence === 'high' ? 1 : 0.35;
+          if (confidence >= 0.75) TauriBackendService.prefetchAudioStream(top);
+        }
       } catch (err) {
         log.warn('Search execution failed', err);
-        log.timeEnd('search.unified');
         if (isLatestSearch()) {
           setSearchResults([]);
           setSearchArtists([]);
@@ -865,17 +865,20 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           setSearchError(err instanceof Error && err.message ? err.message : 'Search failed');
         }
       } finally {
-        if (isLatestSearch()) {
-          setIsSearching(false);
-        }
+        initialPending = false;
+        log.timeEnd('search.unified');
+        if (isLatestSearch()) setIsSearching(false);
       }
     }, 200);
 
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(timeout);
+      if (isLatestSearch()) searchRequestIdRef.current += 1;
+    };
     // NOTE: searchHistory intentionally NOT a dep — it changes as searches
     // are committed and must not trigger a re-search. History context is
     // read via searchHistoryRef instead.
-  }, [deferredSearchQuery, searchNonce]);
+  }, [deferredSearchQuery, searchNonce, searchAccount]);
 
   const openSoundCloudUserProfile = useCallback((userIdentifier: string, username?: string) => {
     const raw = (userIdentifier || username || '').trim();

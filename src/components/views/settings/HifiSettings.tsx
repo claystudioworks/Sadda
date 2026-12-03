@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Input, Switch } from '@pikoloo/darwin-ui';
 import { createLogger } from '../../../utils/logger';
 import { TauriBackendService } from '../../../utils/tauriBackend';
@@ -12,52 +13,65 @@ const QUALITY_TIERS = [
   { id: 'LOW', label: 'Low (96k AAC)' },
 ] as const;
 
+type Quality = typeof QUALITY_TIERS[number]['id'];
+const hifiKey = ['settings', 'hifi'] as const;
+
+function normalizeEndpoint(value: string) {
+  const url = value.trim();
+  // Loopback overrides are legacy external sidecars. Blank selects the built-in server.
+  for (const candidate of [url, `http://${url}`]) {
+    try {
+      if (['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0'].includes(new URL(candidate).hostname)) return '';
+    } catch { /* Try the next candidate. */ }
+  }
+  return url;
+}
+
 export function HifiSettings({ language }: { language: string }) {
   const urlId = useId();
   const labelId = useId();
   const qualityName = useId();
-  const [loaded, setLoaded] = useState(false);
-  const [hifiEnabled, setHifiEnabled] = useState(false);
-  const [hifiUrl, setHifiUrl] = useState('');
-  const [hifiQuality, setHifiQuality] = useState<'HI_RES_LOSSLESS' | 'LOSSLESS' | 'HIGH' | 'LOW'>('LOSSLESS');
-  const [isTestingHifi, setIsTestingHifi] = useState(false);
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: hifiKey,
+    queryFn: () => TauriBackendService.getAppSettings(['hifi_enabled', 'hifi_url', 'hifi_quality']),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const loaded = settings.data !== undefined;
+  const hifiEnabled = settings.data?.hifi_enabled === 'true';
+  const [urlDraft, setHifiUrl] = useState<string>();
+  const [qualityDraft, setHifiQuality] = useState<Quality>();
+  const hifiUrl = urlDraft ?? normalizeEndpoint(settings.data?.hifi_url ?? '');
+  const hifiQuality = qualityDraft ?? QUALITY_TIERS.find(tier => tier.id === settings.data?.hifi_quality)?.id ?? 'LOSSLESS';
   const [hifiTestResult, setHifiTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [hifiSavedToast, setHifiSavedToast] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [settingsError, setSettingsError] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    void TauriBackendService.getAppSettings(['hifi_enabled', 'hifi_url', 'hifi_quality']).then((vals) => {
-      if (mounted) {
-        const enabledVal = vals['hifi_enabled'] ?? null;
-        const urlVal = vals['hifi_url'] ?? null;
-        const qualityVal = vals['hifi_quality'] ?? null;
-        if (enabledVal !== null) setHifiEnabled(enabledVal === 'true');
-        // Loopback URLs are legacy overrides for an external sidecar users can't
-        // be expected to run — show them as empty (= built-in server).
-        // Prefix scheme if missing so "127.0.0.1:8787" is correctly detected (V6)
-        const isLoopback = (u: string) => {
-          const raw = u.trim();
-          if (!raw) return false;
-          const candidates = [raw, `http://${raw}`];
-          for (const c of candidates) {
-            try {
-              const host = new URL(c).hostname.toLowerCase();
-              if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host === '0.0.0.0') return true;
-            } catch { /* try next */ }
-          }
-          return false;
-        };
-        setHifiUrl(urlVal && urlVal.trim() && !isLoopback(urlVal) ? urlVal.trim() : '');
-        if (qualityVal === 'HI_RES_LOSSLESS' || qualityVal === 'LOSSLESS' || qualityVal === 'HIGH' || qualityVal === 'LOW') setHifiQuality(qualityVal);
-        setLoaded(true);
+  const test = useMutation({ mutationFn: () => TauriBackendService.testHifiEndpoint(hifiUrl.trim()) });
+  const isTestingHifi = test.isPending;
+  const save = useMutation({
+    mutationFn: async (toggle?: boolean) => {
+      if (toggle !== undefined) {
+        await TauriBackendService.saveAppSetting('hifi_enabled', String(toggle));
+      } else {
+        await TauriBackendService.saveAppSetting('hifi_url', normalizeEndpoint(hifiUrl));
+        await TauriBackendService.saveAppSetting('hifi_quality', hifiQuality);
       }
-    }).catch((error) => {
-      log.warn('Loading Hi-Fi settings failed', error);
-      if (mounted) setSettingsError(true);
-    });
-    return () => { mounted = false; };
-  }, []);
+      if (toggle ?? hifiEnabled) {
+        await TauriBackendService.ensureHifiRunning().catch(error => log.warn('Starting Hi-Fi failed', error));
+      }
+    },
+    onSuccess: async (_result, toggle) => {
+      await client.invalidateQueries({ queryKey: hifiKey });
+      if (toggle === undefined) {
+        setHifiUrl(undefined);
+        setHifiQuality(undefined);
+        setHifiSavedToast(true);
+      }
+    },
+    onError: error => log.warn('Saving Hi-Fi settings failed', error),
+  });
+  const saving = save.isPending;
+  const settingsError = settings.isError || save.isError;
 
   const handleTestHifi = async () => {
     if (!hifiUrl.trim()) {
@@ -67,10 +81,9 @@ export function HifiSettings({ language }: { language: string }) {
       });
       return;
     }
-    setIsTestingHifi(true);
     setHifiTestResult(null);
     try {
-      const res = await TauriBackendService.testHifiEndpoint(hifiUrl.trim());
+      const res = await test.mutateAsync();
       if (res && res.ok) {
         setHifiTestResult({
           success: true,
@@ -88,43 +101,11 @@ export function HifiSettings({ language }: { language: string }) {
         success: false,
         message: language === 'ar' ? 'فشل الاتصال بالخادم' : 'Failed to connect to Hi-Fi endpoint',
       });
-    } finally {
-      setIsTestingHifi(false);
     }
   };
-  const handleSaveHifi = async () => {
-    setSaving(true);
-    setSettingsError(false);
+  const handleSaveHifi = () => {
     setHifiSavedToast(false);
-    try {
-      // Persist loopback entries as empty so the embedded in-process Hi-Fi
-      // server is used instead of an external sidecar.
-      let urlToSave = hifiUrl.trim();
-      if (urlToSave) {
-        const candidates = [urlToSave, `http://${urlToSave}`];
-        for (const c of candidates) {
-          try {
-            const host = new URL(c).hostname.toLowerCase();
-            if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host === '0.0.0.0') { urlToSave = ''; break; }
-          } catch { /* try next */ }
-        }
-      }
-      await TauriBackendService.saveAppSetting('hifi_url', urlToSave);
-      await TauriBackendService.saveAppSetting('hifi_quality', hifiQuality);
-      // Ensure embedded HiFi server is running — it's now always-on but this
-      // guarantees it started even if the initial boot failed, so Save works instantly.
-      if (hifiEnabled) {
-        try {
-          await TauriBackendService.ensureHifiRunning();
-        } catch {}
-      }
-      setHifiSavedToast(true);
-    } catch (error) {
-      log.warn('Saving Hi-Fi settings failed', error);
-      setSettingsError(true);
-    } finally {
-      setSaving(false);
-    }
+    save.mutate(undefined);
   };
   return (
     <div className="space-y-3 border-b border-tint pb-4">
@@ -139,21 +120,7 @@ export function HifiSettings({ language }: { language: string }) {
           aria-labelledby={labelId}
           disabled={!loaded || saving}
           checked={hifiEnabled}
-          onChange={(checked) => {
-            setHifiEnabled(checked);
-            setSaving(true);
-            setSettingsError(false);
-            void TauriBackendService.saveAppSetting('hifi_enabled', checked ? 'true' : 'false')
-              .then(() => {
-                if (checked) void TauriBackendService.ensureHifiRunning().catch((error) => log.warn('Starting Hi-Fi failed', error));
-              })
-              .catch((error) => {
-                log.warn('Saving Hi-Fi toggle failed', error);
-                setHifiEnabled(!checked);
-                setSettingsError(true);
-              })
-              .finally(() => setSaving(false));
-          }}
+          onChange={checked => save.mutate(checked)}
           glass
         />
       </div>

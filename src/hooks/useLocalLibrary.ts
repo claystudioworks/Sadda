@@ -1,114 +1,85 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { queryOptions, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Track } from '../types';
 import { createLogger } from '../utils/logger';
 import { isTauriEnvironment, TauriBackendService } from '../utils/tauriBackend';
 
-/**
- * Local music library: the folders the user added, remembered across
- * restarts (backend setting `local_music_folders`), and the tracks found in
- * them. Shared by every screen through a tiny module store, so Home and
- * Library see the same list. Folders are rescanned once per app session.
- */
+// The folder list is device-wide, not a cloud library. Keep the scan in
+// memory for the app session; never persist files or paths through Query.
 const log = createLogger('LocalLibrary');
 const FOLDERS_KEY = 'local_music_folders';
+const libraryKey = ['device', 'local-library'] as const;
+const writeKey = [...libraryKey, 'write'] as const;
+const NO_FOLDERS: string[] = [];
+const NO_TRACKS: Track[] = [];
 
-interface LocalLibraryState {
-  folders: string[];
-  tracks: Track[];
-  scanning: boolean;
-  error: string | null;
-}
-
-let state: LocalLibraryState = { folders: [], tracks: [], scanning: false, error: null };
-let loadStarted = false;
-const listeners = new Set<() => void>();
-
-function setState(patch: Partial<LocalLibraryState>) {
-  state = { ...state, ...patch };
-  listeners.forEach((l) => l());
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-function trackKey(t: Track): string {
-  return String(t.id || `${t.a}:::${t.t}`);
+function uniqueTracks(tracks: Track[]): Track[] {
+  const seen = new Set<string>();
+  return tracks.filter(track => {
+    const key = track.id || `${track.a}:::${track.t}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 async function scanAll(folders: string[]): Promise<Track[]> {
-  const seen = new Set<string>();
-  const out: Track[] = [];
+  const tracks: Track[] = [];
   for (const folder of folders) {
     try {
-      for (const t of await TauriBackendService.scanLocalMusicFolder(folder)) {
-        const k = trackKey(t);
-        if (!seen.has(k)) {
-          seen.add(k);
-          out.push(t);
-        }
-      }
-    } catch (e) {
-      log.warn('Scanning a local folder failed', { folder, e });
+      for (const track of await TauriBackendService.scanLocalMusicFolder(folder)) tracks.push(track);
+    } catch (error) {
+      log.warn('Scanning a local folder failed', { folder, error });
     }
   }
-  return out;
+  return uniqueTracks(tracks);
 }
 
-async function persistFolders(folders: string[]) {
-  await TauriBackendService.saveAppSetting(FOLDERS_KEY, JSON.stringify(folders));
-}
-
-async function load() {
-  if (loadStarted || !isTauriEnvironment()) return;
-  loadStarted = true;
-  try {
+const libraryQuery = queryOptions({
+  queryKey: libraryKey,
+  staleTime: Infinity,
+  gcTime: Infinity,
+  queryFn: async () => {
     const raw = await TauriBackendService.getAppSetting(FOLDERS_KEY);
-    const folders: string[] = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(folders) || folders.length === 0) return;
-    setState({ folders, scanning: true, error: null });
-    setState({ tracks: await scanAll(folders), scanning: false });
-  } catch (e) {
-    log.warn('Loading the local library failed', e);
-    setState({ scanning: false, error: 'Could not read your music folders.' });
-  }
-}
-
-/** Ask for a folder, scan it and remember it. Returns the number of tracks found. */
-async function addFolder(): Promise<number | null> {
-  const folder = await TauriBackendService.pickMusicFolder();
-  if (!folder) return null;
-  setState({ scanning: true, error: null });
-  try {
-    const found = await TauriBackendService.scanLocalMusicFolder(folder);
-    const folders = state.folders.includes(folder) ? state.folders : [...state.folders, folder];
-    const known = new Set(state.tracks.map(trackKey));
-    const merged = [...state.tracks, ...found.filter((t) => !known.has(trackKey(t)))];
-    setState({ folders, tracks: merged, scanning: false });
-    await persistFolders(folders);
-    log.info('Added local music folder', { folder, count: found.length });
-    return found.length;
-  } catch (e) {
-    log.warn('Adding a local folder failed', { folder, e });
-    setState({ scanning: false, error: 'Could not scan that folder.' });
-    return null;
-  }
-}
-
-async function removeFolder(folder: string) {
-  const folders = state.folders.filter((f) => f !== folder);
-  setState({ folders, scanning: true });
-  setState({ tracks: await scanAll(folders), scanning: false });
-  await persistFolders(folders);
-}
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    const folders = Array.isArray(parsed) ? parsed.filter((folder): folder is string => typeof folder === 'string') : [];
+    return { folders, tracks: await scanAll(folders) };
+  },
+});
 
 export function useLocalLibrary() {
-  const snapshot = useSyncExternalStore(subscribe, () => state, () => state);
-  useEffect(() => { void load(); }, []);
-  const rescan = useCallback(async () => {
-    setState({ scanning: true, error: null });
-    setState({ tracks: await scanAll(state.folders), scanning: false });
-  }, []);
-  return { ...snapshot, addFolder, removeFolder, rescan };
+  const client = useQueryClient();
+  const library = useQuery({ ...libraryQuery, enabled: isTauriEnvironment() });
+  const write = useMutation({
+    mutationKey: writeKey,
+    scope: { id: FOLDERS_KEY },
+    mutationFn: async (change: { kind: 'add' } | { kind: 'remove'; folder: string }) => {
+      const folder = change.kind === 'add' ? await TauriBackendService.pickMusicFolder() : change.folder;
+      if (!folder) return null;
+      const previous = await client.fetchQuery(libraryQuery);
+      if (change.kind === 'remove') {
+        const folders = previous.folders.filter(value => value !== folder);
+        const tracks = await scanAll(folders);
+        await TauriBackendService.saveAppSetting(FOLDERS_KEY, JSON.stringify(folders));
+        client.setQueryData(libraryKey, { folders, tracks });
+        return null;
+      }
+      const found = await TauriBackendService.scanLocalMusicFolder(folder);
+      const folders = previous.folders.includes(folder) ? previous.folders : [...previous.folders, folder];
+      await TauriBackendService.saveAppSetting(FOLDERS_KEY, JSON.stringify(folders));
+      client.setQueryData(libraryKey, { folders, tracks: uniqueTracks([...previous.tracks, ...found]) });
+      return found.length;
+    },
+    onError: error => log.warn('Updating local folders failed', error),
+  });
+  const writing = useIsMutating({ mutationKey: writeKey }) > 0;
+  return {
+    folders: library.data?.folders ?? NO_FOLDERS,
+    tracks: library.data?.tracks ?? NO_TRACKS,
+    scanning: library.isFetching || writing,
+    error: write.isError ? 'Could not update your music folders.'
+      : library.isError ? 'Could not read your music folders.' : null,
+    addFolder: () => write.mutateAsync({ kind: 'add' }).catch(() => null),
+    removeFolder: (folder: string) => write.mutateAsync({ kind: 'remove', folder }).catch(() => null),
+    rescan: () => library.refetch(),
+  };
 }

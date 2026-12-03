@@ -4,6 +4,7 @@ import { TauriBackendService, isTauriEnvironment } from '../utils/tauriBackend';
 import { isSafeExternalUrl } from '../utils/urlSafety';
 import { createLogger } from '../utils/logger';
 import { formatDuration } from '../lib/format';
+import { queryClient } from './queryClient';
 
 const log = createLogger('YouTube');
 
@@ -29,10 +30,29 @@ export class YouTubeService {
     );
   }
 
-  /**
-   * Resolve a YouTube or YouTube Music URL into structured Track list & Playlist metadata
-   */
-  static async resolveYouTubeLink(url: string): Promise<YouTubePlaylistData | null> {
+  /** Share native tracklists across catalog shelves. Empty results can be retried immediately. */
+  static getCatalogPlaylistTracks(listId: string): Promise<Track[]> {
+    return queryClient.fetchQuery({
+      queryKey: ['youtube', 'catalog-playlist', listId, 'tracks'],
+      queryFn: () => TauriBackendService.resolveYouTubePlaylist(`https://music.youtube.com/playlist?list=${encodeURIComponent(listId)}`),
+      staleTime: ({ state }) => state.data?.length ? 5 * 60_000 : 0,
+    });
+  }
+
+  static getCatalogPlaylist(listId: string): Promise<YouTubePlaylistData | null> {
+    return queryClient.fetchQuery({
+      queryKey: ['youtube', 'catalog-playlist', listId, 'details'],
+      queryFn: () => YouTubeService.resolveLink(`https://music.youtube.com/playlist?list=${encodeURIComponent(listId)}`, listId),
+      staleTime: ({ state }) => state.data?.tracks.length ? 5 * 60_000 : 0,
+    });
+  }
+
+  /** Resolve imported links directly; only known catalog playlists share query results. */
+  static resolveYouTubeLink(url: string): Promise<YouTubePlaylistData | null> {
+    return YouTubeService.resolveLink(url);
+  }
+
+  private static async resolveLink(url: string, catalogListId?: string): Promise<YouTubePlaylistData | null> {
     const cleanUrl = url.trim();
     if (!cleanUrl || !isSafeExternalUrl(cleanUrl)) return null;
 
@@ -41,7 +61,9 @@ export class YouTubeService {
     // 1. If running in Tauri Desktop environment, use native Rust YtMusicEngine
     if (isTauriEnvironment()) {
       try {
-        const rawTracks = await TauriBackendService.resolveYouTubePlaylist(cleanUrl);
+        const rawTracks = catalogListId
+          ? await YouTubeService.getCatalogPlaylistTracks(catalogListId)
+          : await TauriBackendService.resolveYouTubePlaylist(cleanUrl);
         if (rawTracks && rawTracks.length > 0) {
           const nowIso = new Date().toISOString();
           const tracks: Track[] = rawTracks.map((tr) => ({

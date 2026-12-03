@@ -1,130 +1,63 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { useUser } from '../../context/UserContext';
+import { accountQueryKey } from '../../services/queryClient';
 import { motion } from 'framer-motion';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { TauriBackendService } from '../../utils/tauriBackend';
-import { PodcastShow, PodcastEpisode, PodcastsHomeData, Track, SearchAlbum, SearchArtist } from '../../types';
+import { PodcastShow, PodcastEpisode, Track, SearchAlbum } from '../../types';
 import { SFSymbol } from '../icons/SFSymbol';
 import { EmptyState } from '../common/EmptyState';
 import { Art } from '../common/Art';
 import { SearchInput } from '../common/SearchInput';
 import { PodcastShowCard } from '../common/PodcastShowCard';
 import { Button } from '@pikoloo/darwin-ui';
-import { createLogger } from '../../utils/logger';
-
-const log = createLogger('PodcastsPage');
 
 export const PodcastsPage: React.FC = () => {
   const { language, playTrack, currentTrack, isPlaying, showToast, openArtistPage, openAlbumPage } = usePlayerStatic();
+  const { user } = useUser();
   const isRtl = language === 'ar';
 
-  const [homeData, setHomeData] = useState<PodcastsHomeData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isSearchingOnline, setIsSearchingOnline] = useState(false);
-  const [searchResults, setSearchResults] = useState<{
-    shows: SearchAlbum[];
-    episodes: Track[];
-    creators: SearchArtist[];
-  }>({ shows: [], episodes: [], creators: [] });
+  const needle = searchQuery.trim();
+  const debounced = useDebouncedValue(needle, 250);
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [showPreview, setShowPreview] = useState<PodcastShow | null>(null);
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [selectedShow, setSelectedShow] = useState<PodcastShow | null>(null);
-  const [loadingShow, setLoadingShow] = useState(false);
+  const { data: homeData, isLoading: loading } = useQuery({
+    queryKey: ['podcasts', 'home'], queryFn: () => TauriBackendService.fetchPodcastsHome(),
+  });
+  const search = useQuery({
+    queryKey: accountQueryKey(user.id, 'podcasts', 'search', debounced),
+    queryFn: () => TauriBackendService.searchUnified(debounced),
+    enabled: !!needle && needle === debounced,
+    gcTime: 60_000,
+  });
+  const unified = needle === debounced ? search.data : null;
+  const albums = unified?.albums ?? [];
+  const shows = albums.filter((album) => album.release_type === 'Podcast' || album.id?.startsWith('MPSP') ||
+    album.name.toLowerCase().includes('podcast') || album.name.includes('بودكاست'));
+  const searchResults = { shows: shows.length ? shows : albums, episodes: unified?.tracks ?? [], creators: unified?.artists ?? [] };
+  const isSearchingOnline = !!needle && (needle !== debounced || search.isLoading);
 
-  useEffect(() => {
-    let isMounted = true;
-    (async () => {
-      setLoading(true);
-      try {
-        const data = await TauriBackendService.fetchPodcastsHome();
-        if (data && isMounted) {
-          setHomeData(data);
-        }
-      } catch (err) {
-        log.warn('Failed to load podcasts home:', err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    })();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const { data: fullShow, isLoading: loadingShow } = useQuery({
+    queryKey: ['podcasts', 'show', showPreview?.id],
+    queryFn: () => TauriBackendService.fetchPodcastShow(showPreview?.id || ''),
+    enabled: !!showPreview?.id,
+  });
+  const selectedShow = fullShow && showPreview ? {
+    ...fullShow, coverUrl: fullShow.coverUrl || showPreview.coverUrl, author: fullShow.author || showPreview.author,
+  } : showPreview;
 
-  // Live online podcast search
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q) {
-      setSearchResults({ shows: [], episodes: [], creators: [] });
-      setIsSearchingOnline(false);
-      return;
-    }
-
-    setIsSearchingOnline(true);
-    const timer = setTimeout(async () => {
-      try {
-        const unified = await TauriBackendService.searchUnified(q);
-        if (unified) {
-          const shows = (unified.albums || []).filter(
-            (a) =>
-              a.release_type === 'Podcast' ||
-              (a.id && a.id.startsWith('MPSP')) ||
-              a.name.toLowerCase().includes('podcast') ||
-              a.name.includes('بودكاست')
-          );
-          // If no explicitly tagged podcast albums, show all albums found for the query
-          const finalShows = shows.length > 0 ? shows : (unified.albums || []);
-
-          setSearchResults({
-            shows: finalShows,
-            episodes: unified.tracks || [],
-            creators: unified.artists || [],
-          });
-        }
-      } catch (err) {
-        log.warn('Online podcast search failed:', err);
-      } finally {
-        setIsSearchingOnline(false);
-      }
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
-  const handleOpenShow = async (show: PodcastShow | SearchAlbum) => {
-    const showId = show.id || '';
-    const showTitle = 'name' in show ? show.name : show.title;
-    const showAuthor = ('artist' in show ? show.artist : ('author' in show ? show.author : '')) || '';
-    const showCover = ('cover_url' in show ? show.cover_url : ('coverUrl' in show ? show.coverUrl : '')) || '';
-
-    const showObj: PodcastShow = {
-      id: showId,
-      title: showTitle,
-      author: showAuthor,
-      coverUrl: showCover,
+  const handleOpenShow = (show: PodcastShow | SearchAlbum) => {
+    setShowPreview({
+      id: show.id || '',
+      title: 'name' in show ? show.name : show.title,
+      author: ('artist' in show ? show.artist : ('author' in show ? show.author : '')) || '',
+      coverUrl: ('cover_url' in show ? show.cover_url : ('coverUrl' in show ? show.coverUrl : '')) || '',
       episodes: [],
-    };
-
-    setLoadingShow(true);
-    setSelectedShow(showObj);
-    if (showId) {
-      try {
-        const fullShow = await TauriBackendService.fetchPodcastShow(showId);
-        if (fullShow) {
-          setSelectedShow({
-            ...fullShow,
-            coverUrl: fullShow.coverUrl || showObj.coverUrl || '',
-            author: fullShow.author || showObj.author || '',
-          });
-        }
-      } catch (err) {
-        log.warn('Failed to fetch podcast show details:', err);
-      } finally {
-        setLoadingShow(false);
-      }
-    } else {
-      setLoadingShow(false);
-    }
+    });
   };
 
   const handlePlayEpisode = (ep: PodcastEpisode | Track, episodeList: (PodcastEpisode | Track)[] = []) => {
@@ -186,7 +119,7 @@ export const PodcastsPage: React.FC = () => {
               variant="secondary"
               size="sm"
               aria-label={isRtl ? 'رجوع' : 'Back'}
-              onClick={() => setSelectedShow(null)}
+              onClick={() => setShowPreview(null)}
               className="shrink-0"
             >
               <SFSymbol name={isRtl ? 'chevron.right' : 'chevron.left'} className="w-5 h-5" />

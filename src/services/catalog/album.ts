@@ -11,9 +11,11 @@ import { isLegitArtist, isArtistStrictMatch, isLegitArtistAlbum } from '../../ut
 import { normalizeArabicText } from '../../utils/artistResolver';
 import { getArtistKey, getAlbumKey } from '../../utils/identity';
 import { searchCircuitBreaker } from '../../utils/circuitBreaker';
-import { dataCache, CACHE_TTL } from '../../utils/dataCache';
+import { CACHE_TTL } from '../../utils/dataCache';
+import { persistedQueryOptions, queryClient } from '../queryClient';
 import { isYtmListId, stripVlPrefix } from '../../utils/ytmIds';
 import { lfmFetchRaw } from '../lastfmClient';
+import { YouTubeService } from '../youtubeService';
 import { applyAlbumCoverToTracks } from './albumCover';
 import { AppleMusicCatalog } from '../appleMusicCatalog';
 
@@ -38,7 +40,14 @@ export async function resolveHighResAlbumImage(artistName: string, albumName: st
     const cached = albumImageLru.get(cacheKey);
     if (cached && !cached.includes('unsplash') && !cached.includes('placeholder')) return cached;
   } catch (e) { log.warn('Reading album image cache failed', e); }
+  return queryClient.fetchQuery({
+    queryKey: ['catalog', 'artwork', 'album', cleanArtist.toLowerCase(), cleanAlbum.toLowerCase()],
+    queryFn: () => loadAlbumImage(cleanArtist, cleanAlbum, cacheKey),
+    staleTime: ({ state }) => state.data ? CACHE_TTL.CATALOG_METADATA : 0,
+  });
+}
 
+async function loadAlbumImage(cleanArtist: string, cleanAlbum: string, cacheKey: string): Promise<string> {
   // 1. Last.fm album.getinfo API
   try {
     const data = await lfmFetchRaw('album.getinfo', { artist: cleanArtist, album: cleanAlbum }, { timeoutMs: 12000 });
@@ -199,36 +208,35 @@ export async function getCatalogAlbumDetails(artistName: string, albumName: stri
  * Every source path (and cache hit) goes through applyAlbumCoverToTracks so a
  * played track shows the album cover, not its music-video thumbnail.
  */
-export async function fetchFullAlbumPageData(
-  albumInput: string | AlbumTarget,
-  albumNameParam?: string,
-  releaseTypeParam?: 'Album' | 'Single' | 'EP' | 'Compilation'
-): Promise<AlbumPageData> {
-  return applyAlbumCoverToTracks(await resolveFullAlbumPageData(albumInput, albumNameParam, releaseTypeParam));
+export function albumPageQuery(target: AlbumTarget) {
+  const key = getAlbumKey(target);
+  return persistedQueryOptions(['catalog', 'album', key], `sadda_full_album_page_${key}`,
+    async () => applyAlbumCoverToTracks(await resolveFullAlbumPageData(target)), {
+      staleTime: CACHE_TTL.CATALOG_METADATA,
+      timeoutMs: 25_000,
+      restore: applyAlbumCoverToTracks,
+      isComplete: (page) => !!page?.name && !!page.tracks?.some((track) =>
+        !track.id || (!track.id.startsWith('alb_tr_') && !track.id.startsWith('lfm_alb_tr_'))),
+    });
 }
 
-async function resolveFullAlbumPageData(
+export function fetchFullAlbumPageData(
   albumInput: string | AlbumTarget,
   albumNameParam?: string,
-  releaseTypeParam?: 'Album' | 'Single' | 'EP' | 'Compilation'
+  releaseTypeParam?: AlbumTarget['type'],
 ): Promise<AlbumPageData> {
   const target: AlbumTarget = typeof albumInput === 'string'
     ? { artist: albumInput, album: albumNameParam || '', type: releaseTypeParam }
     : { ...albumInput, album: albumInput.album || albumInput.name || albumNameParam || '', type: albumInput.type || releaseTypeParam };
+  return queryClient.fetchQuery(albumPageQuery(target));
+}
 
+async function resolveFullAlbumPageData(target: AlbumTarget): Promise<AlbumPageData> {
   const cleanArtist = (target.artist || '').trim();
   const cleanAlbum = (target.album || '').trim();
   const targetId = target.id?.trim();
   const initialCover = target.coverUrl;
-  const releaseType = target.type || releaseTypeParam;
-  const typeKey = releaseType ? `_${releaseType.toLowerCase()}` : '';
-  const cacheKey = `sadda_full_album_page_${getAlbumKey(target)}`;
-
-  const cached = dataCache.get<AlbumPageData>(cacheKey);
-  const isSyntheticOnly = cached?.tracks?.every(t => t.id && (t.id.startsWith('alb_tr_') || t.id.startsWith('lfm_alb_tr_')));
-  if (cached && cached.name && cached.tracks && cached.tracks.length > 0 && !isSyntheticOnly) {
-    return cached;
-  }
+  const releaseType = target.type;
 
   // Apple catalog IDs resolve to Apple's own album and tracklist, preserving
   // edition and track order instead of guessing from a title on another source.
@@ -255,7 +263,6 @@ async function resolveFullAlbumPageData(
           tracks: tracks.map(track => ({ ...track, album: attrs?.name || cleanAlbum, coverUrl: track.coverUrl || coverUrl })),
           moreByArtist: [],
         };
-        dataCache.set(cacheKey, page, CACHE_TTL.CATALOG_METADATA);
         return page;
       }
     } catch (error) {
@@ -309,7 +316,6 @@ async function resolveFullAlbumPageData(
             })),
             moreByArtist: [],
           };
-          dataCache.set(cacheKey, albData, CACHE_TTL.CATALOG_METADATA);
           return albData;
         }
       }
@@ -326,8 +332,7 @@ async function resolveFullAlbumPageData(
     const listId = stripVlPrefix(urlListMatch ? urlListMatch[1] : targetId);
     if (listId) {
       try {
-        const playlistUrl = `https://music.youtube.com/playlist?list=${encodeURIComponent(listId)}`;
-        const plTracks = await TauriBackendService.resolveYouTubePlaylist(playlistUrl);
+        const plTracks = await YouTubeService.getCatalogPlaylistTracks(listId);
         if (plTracks && plTracks.length > 0) {
           const plCover = initialCover || plTracks.find(t => t.coverUrl)?.coverUrl || '';
           const totalSec = plTracks.reduce((s, t) => s + (t.durationSec || 0), 0);
@@ -348,7 +353,6 @@ async function resolveFullAlbumPageData(
             })),
             moreByArtist: [],
           };
-          dataCache.set(cacheKey, plData, CACHE_TTL.CATALOG_METADATA);
           return plData;
         }
       } catch (err) {
@@ -420,7 +424,6 @@ async function resolveFullAlbumPageData(
           ytAlbum.description = cleanLfmWiki;
         }
 
-        dataCache.set(cacheKey, ytAlbum, CACHE_TTL.CATALOG_METADATA);
         return ytAlbum;
       }
     } catch (err) {
@@ -863,7 +866,6 @@ async function resolveFullAlbumPageData(
     moreByArtist,
   };
 
-  dataCache.set(cacheKey, fullData, CACHE_TTL.CATALOG_METADATA);
 
   return fullData;
 }

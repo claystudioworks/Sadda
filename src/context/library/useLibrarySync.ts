@@ -6,12 +6,21 @@ import { TauriBackendService } from '../../utils/tauriBackend';
 
 
 import type { LibraryValue } from '../LibraryContext';
+import { useUser } from '../UserContext';
+import { accountQueryKey, fetchTransientQuery } from '../../services/queryClient';
 import { showToast, languageForToast } from './toast';
 import { createLogger } from '../../utils/logger';
 
 const log = createLogger('Library');
 
 export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists, getOrCreateFolder }: { playlists: LibraryValue['playlists']; setLikedTracks: React.Dispatch<React.SetStateAction<LibraryValue['likedTracks']>>; bulkCreatePlaylists: LibraryValue['bulkCreatePlaylists']; getOrCreateFolder: LibraryValue['getOrCreateFolder'] }) {
+  const { user } = useUser();
+  const currentAccount = useRef(user.id);
+  currentAccount.current = user.id;
+  const readSync = useCallback(<T,>(provider: string, load: () => Promise<T>) => {
+    if (currentAccount.current !== user.id) return Promise.reject(new Error('Account changed during library sync'));
+    return fetchTransientQuery(accountQueryKey(user.id, 'library', 'sync', provider), load);
+  }, [user.id]);
   const [isSyncingSoundCloud, setIsSyncingSoundCloud] = useState<boolean>(false);
   const lastSoundCloudSyncRef = useRef<number>(0);
 
@@ -40,8 +49,9 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
         return 0;
       }
 
-      log.info('Syncing SoundCloud likes...', { target });
-      const libraryData = await TauriBackendService.fetchMySoundCloudLibrary(target);
+      log.info('Syncing SoundCloud likes...');
+      const libraryData = await readSync('soundcloud', () => TauriBackendService.fetchMySoundCloudLibrary(target));
+      if (currentAccount.current !== user.id) return 0;
       if (!libraryData) {
         log.info('No SoundCloud library data returned');
         return 0;
@@ -155,7 +165,7 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
     } finally {
       setIsSyncingSoundCloud(false);
     }
-  }, [getOrCreateFolder, bulkCreatePlaylists]);
+  }, [getOrCreateFolder, bulkCreatePlaylists, readSync, user.id]);
 
   const [isSyncingSpotify, setIsSyncingSpotify] = useState<boolean>(false);
   const lastSpotifySyncRef = useRef<number>(0);
@@ -174,7 +184,7 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
       }
 
       log.info('Syncing Spotify library...', { hasTarget: Boolean(target) });
-      let libraryData = await TauriBackendService.fetchSpotifyUserLibrary(target);
+      let libraryData = await readSync('spotify', () => TauriBackendService.fetchSpotifyUserLibrary(target));
       const isEmptyLibrary = !libraryData || ((libraryData.likes?.length || 0) === 0 && (libraryData.playlists?.length || 0) === 0 && (libraryData.savedAlbums?.length || 0) === 0);
       if (isEmptyLibrary) {
         try {
@@ -183,6 +193,7 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
           if (refreshToken && clientId) {
             log.info('Spotify library empty, attempting token refresh...');
             const refreshed = await TauriBackendService.refreshSpotifyToken(clientId, refreshToken);
+            if (currentAccount.current !== user.id) return { likesCount: 0, playlistsCount: 0 };
             if (refreshed && (refreshed.access_token || refreshed.accessToken)) {
               const newToken = refreshed.access_token || refreshed.accessToken;
               if (!newToken) return { likesCount: 0, playlistsCount: 0 };
@@ -196,7 +207,7 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
                 await TauriBackendService.saveAppSetting('spotify_token_expires_at', String(expAt));
               }
               log.info('Spotify token refreshed, retrying library fetch...');
-              const retryData = await TauriBackendService.fetchSpotifyUserLibrary(newToken);
+              const retryData = await readSync('spotify', () => TauriBackendService.fetchSpotifyUserLibrary(newToken));
               if (retryData && ((retryData.likes?.length || 0) > 0 || (retryData.playlists?.length || 0) > 0)) {
                 libraryData = retryData;
               }
@@ -206,6 +217,7 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
           log.warn('Spotify refresh failed, user needs to re-authenticate', refreshErr);
         }
       }
+      if (currentAccount.current !== user.id) return { likesCount: 0, playlistsCount: 0 };
       if (!libraryData) {
         log.info('No Spotify library data returned');
         return { likesCount: 0, playlistsCount: 0 };
@@ -312,7 +324,7 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
     } finally {
       setIsSyncingSpotify(false);
     }
-  }, [getOrCreateFolder, bulkCreatePlaylists]);
+  }, [getOrCreateFolder, bulkCreatePlaylists, readSync, user.id]);
 
   const autoSyncLikes = useCallback(() => {
     const now = Date.now();
@@ -324,21 +336,12 @@ export function useLibrarySync({ playlists, setLikedTracks, bulkCreatePlaylists,
     }
   }, [syncSoundCloudLikes, syncSpotifyLibrary]);
 
-  // On initial app mount, if Spotify credentials exist, ensure library is synced
+  // On initial app mount, sync if credentials are available for the active account.
+  const syncSpotifyRef = useRef(syncSpotifyLibrary);
+  syncSpotifyRef.current = syncSpotifyLibrary;
   useEffect(() => {
-    const timer = setTimeout(async () => {
-      try {
-        const token = await TauriBackendService.getAppSetting('spotify_oauth_token');
-        if (token) {
-          log.info('Auto-refreshing Spotify library from stored credentials on startup');
-          syncSpotifyLibrary(token);
-        }
-      } catch (e) {
-        log.warn('Startup Spotify sync error', e);
-      }
-    }, 2500);
+    const timer = setTimeout(() => { void syncSpotifyRef.current(); }, 2500);
     return () => clearTimeout(timer);
-     
   }, []);
 
   return { isSyncingSoundCloud, syncSoundCloudLikes, isSyncingSpotify, syncSpotifyLibrary, autoSyncLikes };

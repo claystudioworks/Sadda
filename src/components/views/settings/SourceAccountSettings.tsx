@@ -1,4 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { accountQueryKey } from '../../../services/queryClient';
 import { Button, Switch } from '@pikoloo/darwin-ui';
 import { usePlayerStatic } from '../../../context/PlayerContext';
 import { useUser } from '../../../context/UserContext';
@@ -17,6 +19,7 @@ export function SourceAccountSettings({ id, isAr, onConnect }: {
   onConnect: () => void;
 }) {
   const { user, updateProfile, setAuthStep } = useUser();
+  const client = useQueryClient();
   const { syncSoundCloudLikes, isSyncingSoundCloud, syncSpotifyLibrary, isSyncingSpotify } = usePlayerStatic();
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState(false);
@@ -38,6 +41,7 @@ export function SourceAccountSettings({ id, isAr, onConnect }: {
           break;
         case 'spotify':
           await TauriBackendService.spotifySonoraLogout();
+          client.removeQueries({ queryKey: accountQueryKey(user.id, 'spotify') });
           updateProfile({ spotifyConnected: false, spotifyUsername: null });
           break;
         case 'soundcloud':
@@ -91,26 +95,30 @@ export function SourceAccountSettings({ id, isAr, onConnect }: {
 
 export function SubsonicSettings({ language, onChange }: { language: string; onChange: () => void }) {
   const labelId = useId();
-  const [loaded, setLoaded] = useState(false);
-  const [subServer, setSubServer] = useState('');
-  const [subUser, setSubUser] = useState('');
+  const { user } = useUser();
+  const client = useQueryClient();
+  const queryKey = accountQueryKey(user.id, 'settings', 'subsonic');
+  const { data: settings, isSuccess: loaded } = useQuery({
+    queryKey,
+    queryFn: () => TauriBackendService.getAppSettings(['subsonic_server', 'subsonic_user', 'subsonic_enabled']),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const [serverDraft, setSubServer] = useState<string>();
+  const [userDraft, setSubUser] = useState<string>();
   const [subPass, setSubPass] = useState('');
-  const [subOn, setSubOn] = useState(false);
   const [subMsg, setSubMsg] = useState('');
   const [subBusy, setSubBusy] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    void TauriBackendService.getAppSettings(['subsonic_server', 'subsonic_user', 'subsonic_enabled']).then((vals) => {
-      if (!mounted) return;
-      const subServerVal = vals['subsonic_server'] ?? null;
-      if (subServerVal) setSubServer(subServerVal);
-      const subUserVal = vals['subsonic_user'] ?? null;
-      if (subUserVal) setSubUser(subUserVal);
-      if (vals['subsonic_enabled'] === 'true') setSubOn(true);
-      setLoaded(true);
-    });
-    return () => { mounted = false; };
-  }, []);
+  const subServer = serverDraft ?? settings?.subsonic_server ?? '';
+  const subUser = userDraft ?? settings?.subsonic_user ?? '';
+  const refreshSettings = async () => {
+    client.removeQueries({ queryKey: accountQueryKey(user.id, 'search-results') });
+    await Promise.all([
+      client.invalidateQueries({ queryKey }),
+      client.invalidateQueries({ queryKey: accountQueryKey(user.id, 'subsonic') }),
+    ]);
+    onChange();
+  };
 
   return (
     <div className="pb-3 space-y-2">
@@ -121,14 +129,13 @@ export function SubsonicSettings({ language, onChange }: { language: string; onC
         <Switch
           aria-labelledby={labelId}
           disabled={!loaded || subBusy}
-          checked={subOn}
+          checked={settings?.subsonic_enabled === 'true'}
           onChange={async (c) => {
             setSubBusy(true);
             setSubMsg('');
             try {
               await TauriBackendService.saveAppSetting('subsonic_enabled', c ? 'true' : 'false');
-              setSubOn(c);
-              onChange();
+              await refreshSettings();
             } catch (error) {
               log.warn('Saving Subsonic toggle failed', error);
               setSubMsg(language === 'ar' ? 'تعذر الحفظ' : 'Could not save settings');
@@ -156,9 +163,10 @@ export function SubsonicSettings({ language, onChange }: { language: string; onC
                 await TauriBackendService.saveAppSetting('subsonic_user', subUser.trim());
                 await TauriBackendService.saveAppSetting('subsonic_pass', subPass);
                 await TauriBackendService.saveAppSetting('subsonic_enabled', 'true');
-                setSubOn(true);
                 setSubPass('');
-                onChange();
+                await refreshSettings();
+                setSubServer(undefined);
+                setSubUser(undefined);
                 setSubMsg(language === 'ar' ? 'متصل' : 'Connected');
               } else {
                 setSubMsg(language === 'ar' ? 'تعذر الوصول للخادم' : 'Server unreachable or bad credentials');

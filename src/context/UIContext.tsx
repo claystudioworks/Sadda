@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useRef, useMemo,
 import { Language, Track, Playlist, AlbumContextData, ArtistContextData, DailyMixData, OpenContextMenu } from '../types';
 import { i18n, I18nDict } from '../data';
 import { TauriBackendService } from '../utils/tauriBackend';
+import { appUpdateQuery } from '../services/appUpdate';
+import { queryClient } from '../services/queryClient';
 import { createLogger } from '../utils/logger';
 import { playbackBridge } from './bridges';
 import {
@@ -523,9 +525,10 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   // Startup check: automatically prompt mandatory update dialog if a new version exists
   useEffect(() => {
-    TauriBackendService.checkAppUpdate()
+    let live = true;
+    void queryClient.fetchQuery(appUpdateQuery)
       .then((info) => {
-        if (info && info.has_update) {
+        if (live && info?.has_update) {
           log.info('Startup update check found new version. Opening mandatory update modal.');
           openUpdaterModal();
         }
@@ -533,6 +536,7 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       .catch((err) => {
         log.warn('Startup update check error:', err);
       });
+    return () => { live = false; };
   }, [openUpdaterModal]);
 
   // Styled confirm dialog (replaces window.confirm).

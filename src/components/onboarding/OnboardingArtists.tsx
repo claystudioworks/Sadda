@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useUser } from '../../context/UserContext';
 import { createLogger } from '../../utils/logger';
-import { getCatalogTopCharts } from '../../services/catalogService';
+import { useQuery } from '@tanstack/react-query';
+import { catalogChartsQuery } from '../../services/catalog/charts';
 import { ArtistFollow } from '../../types';
 import { SFSymbol } from '../icons/SFSymbol';
 import { Button } from '@pikoloo/darwin-ui';
@@ -21,26 +22,19 @@ export const OnboardingArtists: React.FC = () => {
   const { user, updateProfile, toggleArtistFollow, setOnboardingStep } = useUser();
   const [search, setSearch] = useState('');
 
+  const needsSuggestions = user.followedArtists.length === 0;
+  const { data: charts, isError } = useQuery({ ...catalogChartsQuery(), enabled: needsSuggestions });
   useEffect(() => {
-    if (user.followedArtists.length === 0) {
-      getCatalogTopCharts().then((charts) => {
-        if (charts && charts.topArtists.length > 0) {
-          const dynamic: ArtistFollow[] = charts.topArtists.slice(0, 12).map((art, idx) => ({
-            id: `top_${idx}_${art.name.replace(/\s+/g, '_')}`,
-            name: art.name,
-            genre: 'Trending',
-            initials: art.name.slice(0, 2).toUpperCase(),
-            followed: false
-          }));
-          updateProfile({ followedArtists: dynamic });
-        } else {
-          updateProfile({ followedArtists: DEFAULT_REAL_ARTISTS });
-        }
-      }).catch(() => {
-        updateProfile({ followedArtists: DEFAULT_REAL_ARTISTS });
-      });
-    }
-  }, []);
+    if (!needsSuggestions || (!charts && !isError)) return;
+    const suggestions: ArtistFollow[] = charts?.topArtists.slice(0, 12).map((art, idx) => ({
+      id: `top_${idx}_${art.name.replace(/\s+/g, '_')}`,
+      name: art.name,
+      genre: 'Trending',
+      initials: art.name.slice(0, 2).toUpperCase(),
+      followed: false,
+    })) ?? [];
+    updateProfile({ followedArtists: suggestions.length ? suggestions : DEFAULT_REAL_ARTISTS });
+  }, [needsSuggestions, charts, isError, updateProfile]);
 
   const filteredArtists = user.followedArtists.filter(art => 
     art.name.toLowerCase().includes(search.toLowerCase()) || 

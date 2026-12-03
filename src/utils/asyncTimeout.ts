@@ -13,7 +13,7 @@ export class TimeoutError extends Error {
 /**
  * Race `promise` against a timer. Tauri `invoke()` has no cancellation API,
  * so on timeout the underlying work keeps running server-side — but the
- * caller stops waiting and (via dataCache eviction) a retry starts fresh.
+ * caller stops waiting so a retry can start fresh.
  */
 export function withTimeout<T>(promise: Promise<T>, ms: number, label = 'operation'): Promise<T> {
   if (!ms || ms <= 0) return promise;

@@ -17,7 +17,8 @@
  * - `state::Lyrics` → `store.ts` (`LyricsStore`)
  */
 import type { LyricsHit, LyricsQuery } from './types';
-import { LyricsStore, type StoreTrack } from './store';
+import { LyricsStore } from './store';
+import { readLyricsProvider } from './providerQuery';
 import { rank, reshape } from './rank';
 import { LrcLibProvider } from './providers/lrclib';
 import { NetEaseProvider } from './providers/netease';
@@ -65,7 +66,7 @@ let shared: LyricsStore | undefined;
 
 /** Process-wide store (Sonora `Sonora::global(cx).lyrics`). */
 export function sharedLyricsStore(): LyricsStore {
-  if (!shared) shared = new LyricsStore({ providers: createProviders() });
+  if (!shared) shared = new LyricsStore({ providers: createProviders(), readProvider: readLyricsProvider });
   return shared;
 }
 
@@ -129,7 +130,7 @@ export async function fetchRankedLyrics(
   const batches = await Promise.allSettled(
     createProviders().map(async (provider) => {
       try {
-        return await provider.search(query);
+        return await readLyricsProvider(provider, query);
       } catch {
         return [] as LyricsHit[];
       }

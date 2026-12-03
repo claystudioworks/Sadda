@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useUser } from '../../context/UserContext';
+import { accountQueryKey } from '../../services/queryClient';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { Button } from '@pikoloo/darwin-ui';
 import { usePlayerStatic } from '../../context/PlayerContext';
-import type { DailyMixData, SpotifyContributor } from '../../types';
+import type { SpotifyContributor } from '../../types';
 import {
   spotifySonoraUserProfile,
   type SpotifyPublicPlaylist,
-  type SpotifyUserProfile,
 } from '../../utils/backend/spotify';
 import { hasBackendCode } from '../../utils/backend/errors';
-import { loadSpotifyPlaylist } from '../../utils/spotifyBrowse';
+import { loadSpotifyPlaylist, spotifyPlaylistMix, spotifyPlaylistQuery } from '../../utils/spotifyBrowse';
 import { openExternalUrl } from '../../utils/tauriBackend';
 import { Art } from '../common/Art';
 import { SFSymbol } from '../icons/SFSymbol';
@@ -20,39 +23,40 @@ export function SpotifyProfilePanel({ userId, contributor, onOpenPlaylist }: {
 }) {
   const { language, openMix } = usePlayerStatic();
   const isAr = language === 'ar';
-  const [profile, setProfile] = useState<SpotifyUserProfile | null>(null);
-  const [profileError, setProfileError] = useState<'auth' | 'unavailable' | null>(null);
-  const [retry, setRetry] = useState(0);
+  const { user } = useUser();
+  const debouncedId = useDebouncedValue(userId, 200);
+  const { data: profile, error, refetch } = useQuery({
+    queryKey: accountQueryKey(user.id, 'spotify', user.spotifyConnected ? user.spotifyUsername : null, 'profile', userId),
+    queryFn: async () => {
+      const result = await spotifySonoraUserProfile(userId);
+      if (!result) throw new Error('Empty Spotify profile');
+      return result;
+    },
+    enabled: !!userId && (!!contributor || userId === debouncedId),
+  });
+  const profileError = error ? hasBackendCode(error, 'auth') ? 'auth' : 'unavailable' : null;
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [playlistFailed, setPlaylistFailed] = useState(false);
-  const mounted = useRef(false);
-
+  const activation = useRef(0);
   useEffect(() => {
-    let current = true;
-    mounted.current = true;
-    const timer = window.setTimeout(() => {
-      void spotifySonoraUserProfile(userId).then((result) => {
-        if (!result) throw new Error('Empty Spotify profile');
-        if (current) setProfile(result);
-      }).catch((error) => {
-        if (current) setProfileError(hasBackendCode(error, 'auth') ? 'auth' : 'unavailable');
-      });
-    }, contributor ? 0 : 200);
-    return () => { current = false; mounted.current = false; window.clearTimeout(timer); };
-  }, [userId, contributor, retry]);
+    setOpeningId(null);
+    setPlaylistFailed(false);
+    return () => { activation.current += 1; };
+  }, [userId, user.id, user.spotifyUsername, user.spotifyConnected]);
 
   const openPlaylist = async (playlist: SpotifyPublicPlaylist) => {
+    const request = ++activation.current;
     setOpeningId(playlist.id);
     setPlaylistFailed(false);
     try {
-      const mix = await loadSpotifyPlaylist(playlist, profile?.name);
-      if (!mounted.current) return;
+      const mix = await loadSpotifyPlaylist(user, playlist, profile?.name);
+      if (activation.current !== request) return;
       onOpenPlaylist?.();
       openMix(mix);
     } catch {
-      if (mounted.current) setPlaylistFailed(true);
+      if (activation.current === request) setPlaylistFailed(true);
     } finally {
-      if (mounted.current) setOpeningId(null);
+      if (activation.current === request) setOpeningId(null);
     }
   };
   const account = profile ?? contributor;
@@ -86,7 +90,7 @@ export function SpotifyProfilePanel({ userId, contributor, onOpenPlaylist }: {
             : (isAr ? 'جارٍ تحميل الملف…' : 'Loading profile…')}
       </p>}
       {profileError && (
-        <div><Button variant="secondary" size="sm" onClick={() => { setProfileError(null); setRetry(n => n + 1); }}>
+        <div><Button variant="secondary" size="sm" onClick={() => void refetch()}>
           {isAr ? 'إعادة المحاولة' : 'Retry'}
         </Button></div>
       )}
@@ -122,15 +126,9 @@ export function SpotifyProfilePanel({ userId, contributor, onOpenPlaylist }: {
 export function SpotifyPlaylistLink({ playlistId }: { playlistId: string }) {
   const { language, openMix } = usePlayerStatic();
   const isAr = language === 'ar';
-  const [playlist, setPlaylist] = useState<DailyMixData | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    void loadSpotifyPlaylist({ id: playlistId }).then((mix) => {
-      if (current) setPlaylist(mix);
-    }).catch(() => { if (current) setFailed(true); });
-    return () => { current = false; };
-  }, [playlistId]);
+  const { user } = useUser();
+  const { data, isError: failed } = useQuery(spotifyPlaylistQuery(user, playlistId));
+  const playlist = data ? spotifyPlaylistMix(data, { id: playlistId }) : null;
 
   if (!playlist) {
     return <p role="status" className="text-sm text-ink-muted">

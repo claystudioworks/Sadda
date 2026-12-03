@@ -7,8 +7,7 @@
  *
  * - Canonical URL normalization (+ thumbnail size buckets 64/128/300/640) so
  *   equal images share one key.
- * - In-flight dedupe: same key -> same promise (one network fetch per URL
- *   per session, no matter how many components render it).
+ * - TanStack Query dedupes in-flight native image requests.
  * - In-memory LRU of data URIs (decoded-image fast path for remounts).
  * - Persistent disk cache in Rust (content-addressed .bin + hot moka),
  *   reached through ONE invoke per URL per session.
@@ -17,6 +16,7 @@
 import { LruCache } from '../../lib/lruCache';
 import { normalizeLastFmImageUrl } from '../catalogService';
 import { createLogger } from '../../utils/logger';
+import { fetchTransientQuery, queryClient } from '../queryClient';
 
 const log = createLogger('ImageService');
 
@@ -30,14 +30,14 @@ const VOLATILE_PARAMS = new Set([
 const MAX_MEMORY_IMAGES = 500;
 
 const memoryCache = new LruCache<string>({ max: MAX_MEMORY_IMAGES });
-const inflight = new Map<string, Promise<string | null>>();
+const imageQueryScope = ['media', 'image'] as const;
 
 let hits = 0;
 let misses = 0;
 
 /** Dev-panel counters (PERF_DEBUG): hit rate of the single image pipeline. */
 export function imageCacheStats(): { hits: number; misses: number; memory: number; inflight: number } {
-  return { hits, misses, memory: memoryCache.size, inflight: inflight.size };
+  return { hits, misses, memory: memoryCache.size, inflight: queryClient.isFetching({ queryKey: imageQueryScope }) };
 }
 
 /**
@@ -122,41 +122,33 @@ export function getImageB64(url: string, size?: ArtSize): string | null {
  * memory LRU -> shared in-flight -> Rust disk cache (via one invoke).
  * Returns null when unavailable (caller falls back to resolvers/placeholder).
  */
-export function fetchImage(url: string, size?: ArtSize): Promise<string | null> {
+export async function fetchImage(url: string, size?: ArtSize): Promise<string | null> {
   const key = normalizeImageUrl(url, size);
-  if (!key) return Promise.resolve(null);
+  if (!key || !isTauri()) return null;
   const cached = memoryCache.get(key);
   if (cached !== undefined) {
     hits += 1;
-    return Promise.resolve(cached);
+    return cached;
   }
-  const running = inflight.get(key);
-  if (running) {
-    hits += 1; // dedupe hit: no second fetch
-    return running;
-  }
-  misses += 1;
-  const p = transportFetch(key)
-    .then(async (b64) => {
-      // Safety net: a bucket rewrite can 404 on strict CDNs. Fall back to
-      // the unbucketed original (itself deduped) instead of a placeholder.
-      if (!b64 && size) {
-        const plain = normalizeImageUrl(url);
-        if (plain && plain !== key) {
-          inflight.delete(key);
-          return fetchImage(url);
-        }
-      }
-      inflight.delete(key);
-      if (b64) memoryCache.set(key, b64);
-      return b64;
-    })
-    .catch(() => {
-      inflight.delete(key);
-      return null;
-    });
-  inflight.set(key, p);
-  return p;
+  const load = async () => {
+    const existing = memoryCache.get(key);
+    if (existing !== undefined) { hits += 1; return existing; }
+    misses += 1;
+    const bytes = await transportFetch(key);
+    if (bytes) memoryCache.set(key, bytes);
+    return bytes;
+  };
+  // Signed art URLs must not appear in Query keys. Cache bytes only in the
+  // bounded LRU/Rust pipeline, not in an additional Query cache.
+  const digest = await globalThis.crypto?.subtle?.digest('SHA-256', new TextEncoder().encode(key)).catch(() => null);
+  const data = digest ? await queryClient.fetchQuery({
+    queryKey: [...imageQueryScope, Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')],
+    queryFn: load,
+    gcTime: 0,
+    staleTime: 0,
+  }) : await fetchTransientQuery(imageQueryScope, load);
+  if (!data && size && normalizeImageUrl(url) !== key) return fetchImage(url);
+  return data;
 }
 
 /** Legacy alias (SmartImage-era name): identical to fetchImage. */

@@ -15,6 +15,8 @@ import { enrichTracksWithArtwork } from '../../services/catalogService';
 import { uiBridge } from '../bridges';
 
 import { useNavigation } from '../NavigationContext';
+import { useUser } from '../UserContext';
+import { accountQueryKey, fetchTransientQuery } from '../../services/queryClient';
 import type { LibraryValue } from '../LibraryContext';
 import { languageForToast } from './toast';
 import { createLogger } from '../../utils/logger';
@@ -23,10 +25,13 @@ const log = createLogger('Library');
 
 export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bulkCreatePlaylists, getOrCreateFolder, setCachedPlaylistArtwork, removeCachedPlaylistArtwork }: { playlists: LibraryValue['playlists']; setPlaylists: React.Dispatch<React.SetStateAction<LibraryValue['playlists']>>; createPlaylist: LibraryValue['createPlaylist']; bulkCreatePlaylists: LibraryValue['bulkCreatePlaylists']; getOrCreateFolder: LibraryValue['getOrCreateFolder']; setCachedPlaylistArtwork: (playlistId: string, coverUrl: string) => void; removeCachedPlaylistArtwork: (playlistId: string) => void }) {
   const { setCurrentView, setActivePlaylistId, activePlaylistId, openPlaylist } = useNavigation();
+  const { user } = useUser();
+  const readImport = useCallback(<T,>(load: () => Promise<T>) =>
+    fetchTransientQuery(accountQueryKey(user.id, 'library', 'playlist-import'), load), [user.id]);
   const importSoundCloudPlaylist = useCallback(async (url: string, openAfterImport = false): Promise<boolean> => {
     log.info('Importing SoundCloud playlist', { url });
     try {
-      const scData = await SoundCloudService.resolveSoundCloudLink(url);
+      const scData = await readImport(() => SoundCloudService.resolveSoundCloudLink(url));
       if (scData && scData.tracks.length > 0) {
         const scFolderId = getOrCreateFolder('SoundCloud', 'ساوند كلاود');
         const playlistId = createPlaylist({
@@ -45,12 +50,12 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
     }
     log.info('SoundCloud playlist import failed', { url, result: false });
     return false;
-  }, [getOrCreateFolder, createPlaylist, openPlaylist]);
+  }, [getOrCreateFolder, createPlaylist, openPlaylist, readImport]);
 
   const importYouTubePlaylist = useCallback(async (url: string, openAfterImport = false): Promise<boolean> => {
     log.info('Importing YouTube playlist', { url });
     try {
-      const ytData = await YouTubeService.resolveYouTubeLink(url);
+      const ytData = await readImport(() => YouTubeService.resolveYouTubeLink(url));
       if (ytData && ytData.tracks.length > 0) {
         const playlistId = createPlaylist({
           title: ytData.title,
@@ -67,7 +72,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
     }
     log.info('YouTube playlist import failed', { url, result: false });
     return false;
-  }, [createPlaylist, openPlaylist]);
+  }, [createPlaylist, openPlaylist, readImport]);
 
   const importSpotifyPlaylist = useCallback(async (url: string, openAfterImport = false): Promise<boolean> => {
     log.info('Importing Spotify link (track, playlist, user, or album)', { url });
@@ -76,7 +81,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
       const spotifyFolderId = getOrCreateFolder('Spotify', 'سبوتيفاي');
 
       if (trimmedUrl.includes('/user/') || trimmedUrl.includes('spotify:user:')) {
-        const libData = await TauriBackendService.fetchSpotifyUserLibrary(trimmedUrl);
+        const libData = await readImport(() => TauriBackendService.fetchSpotifyUserLibrary(trimmedUrl));
         if (libData) {
           const toCreate: Array<{ title: string; desc?: string; coverUrl?: string; initialCustomTracks?: Track[]; folderId?: string | null }> = [];
           if (libData.playlists && Array.isArray(libData.playlists)) {
@@ -100,7 +105,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
         }
       }
 
-      const details = await TauriBackendService.fetchSpotifyPlaylistDetails(trimmedUrl);
+      const details = await readImport(() => TauriBackendService.fetchSpotifyPlaylistDetails(trimmedUrl));
 
       let spTracks = details?.tracks || [];
       let playlistTitle = details?.title;
@@ -110,7 +115,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
       if (spTracks.length === 0 && (trimmedUrl.includes('/track/') || trimmedUrl.includes('spotify:track:'))) {
         const trackId = trimmedUrl.split(/\/track\//i)[1]?.split('?')[0]?.split('/')[0] || trimmedUrl.replace('spotify:track:', '');
         if (trackId) {
-          const singleTrack = await TauriBackendService.resolveSpotifyWebTrack(trackId);
+          const singleTrack = await readImport(() => TauriBackendService.resolveSpotifyWebTrack(trackId));
           if (singleTrack) {
             spTracks = [singleTrack];
             playlistTitle = `${singleTrack.t} - ${singleTrack.a}`;
@@ -145,7 +150,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
           : `Imported Spotify playlist with ${cleanedTracks.length} tracks`);
 
         const trackFallbackCover = (isTrack || isAlbum) ? coverUrl : undefined;
-        const enrichedTracks = await enrichTracksWithArtwork(cleanedTracks, trackFallbackCover);
+        const enrichedTracks = await readImport(() => enrichTracksWithArtwork(cleanedTracks, trackFallbackCover));
 
         const playlistId = createPlaylist({
           title,
@@ -164,7 +169,7 @@ export function usePlaylistImports({ playlists, setPlaylists, createPlaylist, bu
     }
     log.info('Spotify import failed', { url });
     return false;
-  }, [getOrCreateFolder, createPlaylist, bulkCreatePlaylists, openPlaylist, setCurrentView]);
+  }, [getOrCreateFolder, createPlaylist, bulkCreatePlaylists, openPlaylist, setCurrentView, readImport]);
 
   const updatePlaylist = useCallback((id: string, updates: Partial<Playlist>) => {
     if (updates.coverUrl) {

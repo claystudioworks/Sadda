@@ -12,7 +12,7 @@ import { cleanTrackMetadata } from '../../utils/artistFilter';
 import { isSoundCloudTrack } from '../../utils/trackSource';
 import { redactUrl } from '../../utils/logger';
 import { type ActiveStream } from '../../services/audio/playbackFailure';
-import { dataCache } from '../../utils/dataCache';
+import { accountQueryKey, queryClient } from '../../services/queryClient';
 import { uiBridge, libraryBridge } from '../bridges';
 import { log, AudioLoadPhase, PlaybackError } from './shared';
 
@@ -163,11 +163,6 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
       });
     } catch {}
 
-    try {
-      dataCache.invalidate('rec_stations');
-      dataCache.invalidate('stations_page');
-    } catch { }
-
     // 1c. Report the listen back to a Subsonic server when the track came from there.
     try {
       const sid = clean.id || '';
@@ -180,6 +175,12 @@ export function usePlaybackReplay(deps: PlaybackReplayDeps): { replayTrack: (tra
 
     // 2. Add to Recently Played UI list
     libraryBridge.current?.addToRecentlyPlayed(clean);
+    const account = libraryBridge.current?.activeRecentUserIdRef.current;
+    if (account) {
+      for (const resource of ['stations', 'favorite-artists', 'lastfm']) {
+        void queryClient.invalidateQueries({ queryKey: accountQueryKey(account, resource), refetchType: 'none' });
+      }
+    }
 
     // 3. Scrobble to Catalog
     scrobbleToCatalog({

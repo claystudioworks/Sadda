@@ -5,8 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { useUser } from '../../context/UserContext';
 import { EmptyState } from '../common/EmptyState';
-import { Track, ArtistPageData, ArtistAlbumItem, ArtistPlaylistInfo, ArtistTarget } from '../../types';
-import { fetchFullArtistPageData, fetchRealArtistBio } from '../../services/catalogService';
+import { Track, ArtistAlbumItem, ArtistPlaylistInfo, ArtistTarget } from '../../types';
+import { artistPageQuery, fetchRealArtistBio } from '../../services/catalog/artist';
+import { useQuery } from '@tanstack/react-query';
 import { ArtistCard } from '../ArtistCard';
 import { extractDominantColor, ExtractedColor } from '../../utils/colorExtractor';
 import { PlayButton } from '../PlayButton';
@@ -15,10 +16,9 @@ import { Button } from '@pikoloo/darwin-ui';
 import { TrackRow } from '../TrackRow';
 import { useTrackListHandlers } from '../../hooks/useTrackListHandlers';
 
-import { useCachedData } from '../../hooks/useCachedData';
 import { CACHE_TTL } from '../../utils/dataCache';
 import { isArtistStrictMatch } from '../../utils/artistFilter';
-import { getArtistKey, matchFollowEntry, isTrackLiked } from '../../utils/identity';
+import { matchFollowEntry, isTrackLiked } from '../../utils/identity';
 import { Art } from '../common/Art';
 import { dialogBackdropTransition, dialogPanel } from '../../lib/animation-config';
 import { artistIdForName } from '../../utils/trackArtists';
@@ -75,51 +75,18 @@ export const ArtistPage: React.FC = () => {
   const artistTarget = currentTarget || lastTargetRef.current;
   const artistName = (artistTarget?.name || '').trim();
   const artistId = artistTarget?.id?.trim();
-  const cacheKey = artistTarget
-    ? `sadda_full_artist_page_v2_${getArtistKey(artistTarget)}`
-    : null;
+  const { data: artistData, isLoading, error: artistError, refetch: refreshArtist } = useQuery({
+    ...artistPageQuery(artistTarget || artistName),
+    enabled: Boolean(artistName || artistId),
+  });
 
-  const { data: rawArtistData, isLoading, error: artistError, refresh: refreshArtist } = useCachedData<ArtistPageData>(
-    cacheKey,
-    () => fetchFullArtistPageData(artistTarget || artistName),
-    { ttlMs: CACHE_TTL.CATALOG_METADATA, enabled: Boolean(artistName || artistId) }
-  );
-
-  const lastDataRef = useRef<ArtistPageData | null>(null);
-  if (rawArtistData) {
-    lastDataRef.current = rawArtistData;
-  }
-  const artistData = rawArtistData || (isLoading ? null : lastDataRef.current);
-
-  const [realBioOverride, setRealBioOverride] = useState<string>('');
-
-  useEffect(() => {
-    setRealBioOverride('');
-  }, [artistName, artistId]);
-
-  useEffect(() => {
-    if (
-      artistData &&
-      (!artistData.bio || artistData.bio.startsWith('Official Spotify Artist')) &&
-      artistData.name
-    ) {
-      // Ignore a late answer for the previous artist: without this, opening
-      // artist B while A's bio is still loading showed A's bio on B's page.
-      let cancelled = false;
-      fetchRealArtistBio(artistData.name)
-        .then((bio) => {
-          if (bio && !cancelled) {
-            setRealBioOverride(bio);
-          }
-        })
-        .catch(() => {
-          /* the long bio is optional; the catalog bio stays */
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-  }, [artistData?.name, artistData?.bio]);
+  const bioName = artistData?.name || '';
+  const { data: realBioOverride } = useQuery({
+    queryKey: ['catalog', 'artist-bio', bioName],
+    queryFn: () => fetchRealArtistBio(bioName),
+    enabled: !!bioName && (!artistData?.bio || artistData.bio.startsWith('Official Spotify Artist')),
+    staleTime: CACHE_TTL.CATALOG_METADATA,
+  });
 
   const displayBio =
     realBioOverride ||
