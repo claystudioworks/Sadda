@@ -1,6 +1,6 @@
 // Extracted verbatim from PlaybackProvider (PlaybackContext.tsx): one slice of the
 // provider body, hook order unchanged.
-/* eslint-disable react-hooks/exhaustive-deps */
+/* oxlint-disable react-hooks/exhaustive-deps */
 import type { LyricsStore } from '../../services/lyrics/index';
 import React, { useEffect, useRef } from 'react';
 import { Track } from '../../types';

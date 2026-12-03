@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * scripts/perf-report.mjs — diff two perfProbe JSON reports (before/after).
  * Dev-only tooling. No runtime dependencies.
  *
- *   npm run perf-report -- before.json after.json [--fail-on-regression]
+ *   bun run perf-report before.json after.json [--fail-on-regression]
  *
  * Exit code: 0 when no budget regressions / duplicate-count increases,
  * 1 with --fail-on-regression when the "after" report is worse.
@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 
 const [beforePath, afterPath, ...flags] = process.argv.slice(2);
 if (!beforePath || !afterPath) {
-  console.error('usage: node scripts/perf-report.mjs <before.json> <after.json> [--fail-on-regression]');
+  console.error('usage: bun run perf-report <before.json> <after.json> [--fail-on-regression]');
   process.exit(2);
 }
 

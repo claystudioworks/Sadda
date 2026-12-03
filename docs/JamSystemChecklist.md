@@ -93,8 +93,8 @@ Everything below assumes the Realtime connection prerequisites are healthy
 ## 8. Automated coverage (`ui-tests/jam.spec.ts`)
 
 Every row above is either a named Playwright test or carries a `manual-only`
-note with the reason. Run one row with `npx playwright test jam -g "2.4 "`, the
-whole suite with `npx playwright test --project=jam`. Two independent browser
+note with the reason. Run one row with `bunx --no-install playwright test jam -g "2.4 "`, the
+whole suite with `bunx --no-install playwright test --project=jam`. Two independent browser
 contexts act as host and guest(s); Supabase Realtime is mocked at the
 WebSocket level (`ui-tests/jam-realtime-mock.ts`, a Phoenix-protocol hub in
 the test process), so no real project, URL or key is involved. The same suite

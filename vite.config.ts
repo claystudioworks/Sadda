@@ -7,7 +7,7 @@ import { visualizer } from 'rollup-plugin-visualizer';
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vitejs.dev/config/
-// Dev-only bundle analysis: ANALYZE=1 npm run build -> dist/stats.html.
+// Dev-only bundle analysis: ANALYZE=1 bun run build -> dist/stats.html.
 // Never runs in normal builds (no behavior effect on the app).
 const analyze = process.env.ANALYZE === '1';
 

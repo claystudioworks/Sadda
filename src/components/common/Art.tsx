@@ -207,7 +207,7 @@ export const Art: React.FC<ArtProps> = ({
         } else setDead(true);
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key, direct, artist, title, album, near]);
 
   const handleError = () => {

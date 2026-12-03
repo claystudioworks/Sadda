@@ -175,7 +175,7 @@ export const QueuePanel: React.FC = () => {
     }
     return undefined;
     // romText is a render-scope helper reading the same romanizeOn flag.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [currentLyricHit, currentLyrics, romanizeOn]);
   const lyricStarts = React.useMemo(() => viewLines?.map((l) => l.time) ?? [], [viewLines]);
   // Sonora flip: line changes land within ~250ms without re-rendering the

@@ -4,9 +4,8 @@ import react from '@vitejs/plugin-react';
 /**
  * DOM/component tests (jsdom + Testing Library).
  *
- * Kept separate from vitest.config.ts so the existing pure-logic suite keeps
- * running in the node environment unchanged, and so `*.test.ts` files are not
- * accidentally picked up twice.
+ * Kept separate from vitest.config.ts so `*.test.ts` files run only in
+ * Vitest's DOM-free `node` environment. Both suites use the Bun runtime.
  */
 export default defineConfig({
   plugins: [react()],

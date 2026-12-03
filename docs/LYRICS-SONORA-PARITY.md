@@ -72,7 +72,7 @@ as a provider (`providers/genius.ts`) instead of a separate fallback chain.
 
 ## Verification
 
-- `npx tsc --noEmit` clean; `npm run build` succeeds.
+- `bun run typecheck` is clean; `bun run build` succeeds.
 - 42-case engine harness (ported from Sonora's `lrc`/`mod`/`netease`/
   `lrclib` Rust tests: stamps, gaps, word tags, repeats, offsets,
   structural labels, background lanes, ranking, active line/word, sheet

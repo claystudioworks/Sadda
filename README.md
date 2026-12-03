@@ -2,9 +2,11 @@
 
 This directory contains the Tauri desktop application. Start with the [repository README](../README.md) for installation, build commands, architecture, and contribution guidelines.
 
-From this directory:
+Use [Bun](https://bun.sh/) (see `package.json` for the pinned version) to install dependencies and run the frontend tooling. No separate Node.js or npm installation is required. Desktop development still needs Rust and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-npm ci
-npm run tauri dev
+bun install --frozen-lockfile
+bun run tauri dev
 ```
+
+Run `bun run check` for CSS generation, tsrs type checking, Oxlint, and Vitest. Use `bun run build` to build the frontend.

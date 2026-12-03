@@ -70,7 +70,7 @@ function useViewComponents(nonce: number) {
     PlaylistDetailView: React.lazy(() => import('./main-view/PlaylistDetailView').then((m) => ({ default: m.PlaylistDetailView }))),
     LibraryView: React.lazy(() => import('./main-view/LibraryView').then((m) => ({ default: m.LibraryView }))),
     // `nonce` intentionally busts the memo so Retry re-fetches failed chunks.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }), [nonce]);
 }
 import { HomeSection } from './main-view/HomeSection';

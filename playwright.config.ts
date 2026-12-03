@@ -65,13 +65,13 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `npx vite --port ${PORT} --strictPort`,
+      command: `bun run dev --port ${PORT} --strictPort`,
       url: BASE_URL,
       reuseExistingServer: !CI && !process.env.UI_TEST_PORT,
       timeout: 120_000,
     },
     {
-      command: `npx vite --port ${JAM_PORT} --strictPort`,
+      command: `bun run dev --port ${JAM_PORT} --strictPort`,
       url: JAM_BASE_URL,
       reuseExistingServer: !CI && !process.env.UI_TEST_PORT,
       timeout: 120_000,

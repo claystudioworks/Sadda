@@ -18,9 +18,9 @@ pipeline — v4 is the only canonical setup.
 ## Build
 
 ```bash
-npm run build:css     # tailwindcss -i ./src/input.css -o ./src/styles.css --minify
-npm run watch:css     # same, but watch mode (paired with `pnpm dev`)
-npm run build         # runs build:css first, then tsc && vite build
+bun run build:css     # tailwindcss -i ./src/input.css -o ./src/styles.css --minify
+bun run watch:css     # same, but watch mode (paired with `bun run dev`)
+bun run build         # runs build:css first, then tsrs and Vite
 ```
 
 `index.html` loads only the compiled `./styles.css`; dev mode regenerates it

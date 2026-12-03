@@ -3,7 +3,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, isCloudConfigured } from '../services/supabaseClient';
 import { Track } from '../types';
 import { useUser } from './UserContext';
-import { usePlayerStatic } from './PlayerContext';
+import { PlayerContext } from './PlayerContext';
 import { createLogger } from '../utils/logger';
 import { JamWebRTC, WebRTCSignalPayload, isLocalTrack } from '../services/jamWebRTC';
 import { TauriBackendService } from '../utils/tauriBackend';
@@ -135,12 +135,8 @@ export const JamProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isWebRTCStreaming, setIsWebRTCStreaming] = useState<boolean>(false);
 
   // V11: Player queue is parent — Jam wires reference-only broadcast in both directions.
-  // Use try/catch so JamProvider still mounts if PlayerProvider is not above (e.g. in tests).
-  let applyRemoteQueueUpdate: ((updater: (prev: Track[]) => Track[]) => void) | null = null;
-  try {
-    const player = usePlayerStatic();
-    applyRemoteQueueUpdate = player.applyRemoteQueueUpdate || null;
-  } catch {}
+  // Read the optional context directly so JamProvider can also mount without a PlayerProvider.
+  const applyRemoteQueueUpdate = useContext(PlayerContext)?.applyRemoteQueueUpdate ?? null;
   const applyRemoteQueueUpdateRef = useRef(applyRemoteQueueUpdate);
   useEffect(() => { applyRemoteQueueUpdateRef.current = applyRemoteQueueUpdate; }, [applyRemoteQueueUpdate]);
 

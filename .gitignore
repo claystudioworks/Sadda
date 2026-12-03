@@ -17,7 +17,6 @@ out
 out/
 .cache/
 .tsbuildinfo
-.eslintcache
 
 # ==========================================
 # VS Code & IDE Files

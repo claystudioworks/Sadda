@@ -26,6 +26,6 @@ its own copyright and license; all are compatible with GPL-3.0-or-later.
 ## Dependencies
 
 Rust crates and npm packages are listed in `src-tauri/Cargo.lock` and
-`package-lock.json`, each under its own license.
+`bun.lock`, each under its own license.
 
 If you think something is missing or credited wrongly, please open an issue.

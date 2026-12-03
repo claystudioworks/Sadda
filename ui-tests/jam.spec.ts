@@ -6,7 +6,7 @@
  * suite needs no real project, URL or key and runs headless in CI.
  *
  * Naming: every test title starts with its checklist row ("1.1", "2.4", ...)
- * so `npx playwright test jam -g "2.4"` runs one row. The row-by-row mapping,
+ * so `bunx --no-install playwright test jam -g "2.4"` runs one row. The row-by-row mapping,
  * including rows that cannot be automated and why, is appended to the
  * checklist doc.
  */
@@ -59,7 +59,7 @@ interface JamApi {
 // player starts from a remote event, not from a click on that machine.
 const test = base.extend<{ jam: JamApi }, WorkerFixtures>({
   jamBrowser: [
-    // eslint-disable-next-line no-empty-pattern
+    // oxlint-disable-next-line no-empty-pattern -- Playwright requires an object-destructured fixture argument.
     async ({}, use) => {
       const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
       await use(browser);

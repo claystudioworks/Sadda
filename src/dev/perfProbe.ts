@@ -17,10 +17,10 @@
  *      `window.__perf.init()` on repeat visits — see bottom).
  *   3. Drive the flows listed in Phase 1.
  *   4. `window.__perf.copy()` → paste the JSON back for the before/after diff:
- *      `npm run perf-report -- before.json after.json`
+ *      `bun run perf-report before.json after.json`
  *
  * Tauri usage: same flag + import from the devtools console in
- * `npm run tauri dev`, plus `wrapInvoke()` (see docs below) for IPC timing.
+ * `bun run tauri dev`, plus `wrapInvoke()` (see docs below) for IPC timing.
  * Without the one-line invoke integration, IPC rows are recorded via the
  * manual `noteInvoke()` helper — the probe never claims Rust-side timing
  * it did not measure.
@@ -368,6 +368,7 @@ export function initPerfProbe(): { installed: boolean; reason: string } {
   if (typeof window === 'undefined') return { installed: false, reason: 'no-window' };
 
   // 1. fetch wrapper — records, then delegates to the original untouched.
+  // oxlint-disable-next-line no-restricted-globals -- Instrument the existing global; do not make a new request here.
   const origFetch = window.fetch.bind(window);
   const wrappedFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -391,6 +392,7 @@ export function initPerfProbe(): { installed: boolean; reason: string } {
     return res;
   };
   try {
+    // oxlint-disable-next-line no-restricted-globals -- Install the instrumentation wrapper.
     window.fetch = wrappedFetch as typeof window.fetch;
   } catch {
     return { installed: false, reason: 'fetch-not-patchable' };
@@ -491,6 +493,7 @@ export function initPerfProbe(): { installed: boolean; reason: string } {
     /* noop */
   }
   (window as unknown as Record<string, unknown>).__perfCleanup = () => {
+    // oxlint-disable-next-line no-restricted-globals -- Restore the original global on cleanup.
     window.fetch = origFetch;
     window.removeEventListener('scroll', onScroll, { capture: true } as AddEventListenerOptions);
     cancelAnimationFrame(rafId);

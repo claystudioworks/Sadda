@@ -89,7 +89,7 @@ export async function extractDominantColor(
 
   return new Promise((resolve) => {
     const img = new Image();
-    if (!imageUrl.startsWith('data:')) img.crossOrigin = 'Anonymous';
+    if (!imageUrl.startsWith('data:')) img.crossOrigin = 'anonymous';
 
     const handleSuccess = () => {
       try {

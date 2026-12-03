@@ -220,7 +220,7 @@ export const Sidebar: React.FC = () => {
 
   const pinnedIds = useMemo(
     () => getPinnedPlaylistIds(sidebarUser?.id),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [sidebarUser?.id, playlists],
   );
 
@@ -408,7 +408,7 @@ export const Sidebar: React.FC = () => {
       .filter((e) => (e.kind === 'folder' || e.kind === 'playlist') && e.playlistId)
       .map((e) => e.playlistId as string);
     return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isRtl,
     showSubsonic,

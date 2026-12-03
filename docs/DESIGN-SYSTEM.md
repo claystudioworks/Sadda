@@ -395,9 +395,9 @@ selection animation.
 ## 5. Verification
 
 ```bash
-npx tsc --noEmit
-npx eslint src/components/Sidebar.tsx src/main.tsx src/App.tsx src/lib/utils.ts src/lib/animation-config.ts
-npm run build:css && npx vite build
-npm run check                              # tsc + eslint + vitest
-npx playwright test ui-tests/a11y.spec.ts  # axe contrast, names, focus rings, targets
+bun run typecheck
+bunx --no-install oxlint src/components/Sidebar.tsx src/main.tsx src/App.tsx src/lib/utils.ts src/lib/animation-config.ts
+bun run build
+bun run check                              # CSS + tsrs + Oxlint + Vitest
+bunx --no-install playwright test ui-tests/a11y.spec.ts  # axe contrast, names, focus rings, targets
 ```

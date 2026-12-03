@@ -1,6 +1,6 @@
 // Extracted verbatim from PlaybackProvider (PlaybackContext.tsx): one slice of the
 // provider body, hook order unchanged.
-/* eslint-disable react-hooks/exhaustive-deps */
+/* oxlint-disable react-hooks/exhaustive-deps */
 import React, { useRef, useCallback, useEffect } from 'react';
 import { Track } from '../../types';
 import { TauriBackendService } from '../../utils/tauriBackend';
