@@ -1,6 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useUser } from '../context/UserContext';
+import { accountQueryKey } from '../services/queryClient';
+import { playbackTrackKey } from '../utils/identity';
 import { Track } from '../types';
-import { generateTopMixes, TopMix } from '../services/recommendation/aggregationService';
+import { generateTopMixes } from '../services/recommendation/aggregationService';
 import { Art } from './common/Art';
 import { useOpenDailyMix } from '../hooks/useOpenDailyMix';
 import { usePlayerStatic } from '../context/PlayerContext';
@@ -15,25 +19,14 @@ interface Props {
 }
 
 export const TopMixesSection: React.FC<Props> = ({ recentlyPlayed, likedTracks, candidatePool, language = 'en' }) => {
-  const [mixes, setMixes] = useState<TopMix[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [retryKey, setRetryKey] = useState(0);
   const openDailyMix = useOpenDailyMix();
+  const { user } = useUser();
   const { openContextMenu } = usePlayerStatic();
-
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await generateTopMixes({ k: 6, allTracksPool: candidatePool, likedTracks, recentlyPlayed });
-        if (mounted) setMixes(res);
-      } catch (err) { if (mounted) setError(err); } finally { if (mounted) setLoading(false); }
-    })();
-    return () => { mounted = false; };
-  }, [recentlyPlayed.length, likedTracks.length, candidatePool?.length, retryKey]);
+  const { data: mixes = [], isLoading: loading, error, refetch } = useQuery({
+    queryKey: accountQueryKey(user.id, 'top-mixes', recentlyPlayed.length, likedTracks.length, candidatePool?.length,
+      recentlyPlayed[0] && playbackTrackKey(recentlyPlayed[0])),
+    queryFn: () => generateTopMixes({ k: 6, allTracksPool: candidatePool, likedTracks, recentlyPlayed }),
+  });
 
   if (loading) {
     return (
@@ -51,7 +44,7 @@ export const TopMixesSection: React.FC<Props> = ({ recentlyPlayed, likedTracks, 
         <h2 className="text-xl font-semibold text-ink">{language === 'ar' ? 'الميكسات المفضلة لديك' : 'Your top mixes'}</h2>
         <div role="alert" className="flex items-center gap-3 ak-frame ak-frame-control/3 card-surface text-sm text-ink-muted">
           <span className="min-w-0 flex-1 truncate">{error instanceof Error && error.message ? error.message : (language==='ar'?'تعذر التحميل':'Couldn’t load this section')}</span>
-          <button onClick={() => setRetryKey(k => k + 1)} className="shrink-0 rounded-control bg-surface-hover px-3 py-1.5 font-medium transition-colors hover:opacity-80 text-ink">{language==='ar'?'إعادة المحاولة':'Retry'}</button>
+          <button onClick={() => void refetch()} className="shrink-0 rounded-control bg-surface-hover px-3 py-1.5 font-medium transition-colors hover:opacity-80 text-ink">{language==='ar'?'إعادة المحاولة':'Retry'}</button>
         </div>
       </div>
     );

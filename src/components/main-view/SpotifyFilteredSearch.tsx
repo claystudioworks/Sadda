@@ -1,5 +1,6 @@
 ﻿import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { accountQueryKey } from '../../services/queryClient';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { useUser } from '../../context/UserContext';
 import type { SearchFilter } from '../../utils/catalogSearchQuery';
@@ -18,30 +19,17 @@ export function SpotifyFilteredSearch({ query, filters }: { query: string; filte
   const { user } = useUser();
   const { openAlbumPage, openArtistPage, playTrack, language } = usePlayerStatic();
   const ar = language === 'ar';
-  const [results, setResults] = useState<Match[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
   const kinds = (Object.keys(support) as Kind[]).filter(kind => filters.every(filter => support[kind].includes(filter.field)));
-  const kindsKey = kinds.join(',');
-
-  useEffect(() => {
-    if (!user.spotifyConnected || !kindsKey) return;
-    let active = true;
-    setResults([]);
-    setFailed(false);
-    setLoading(true);
-    void Promise.allSettled(kindsKey.split(',').map(kind =>
-      invoke<Omit<Match, 'kind'>[]>('search_connected_spotify_catalog', { query, kind })
-        .then(rows => {
-          if (active) setResults(previous => [...previous, ...rows.map(row => ({ ...row, kind: kind as Kind }))]);
-        }),
-    )).then(outcomes => {
-      if (!active) return;
-      setFailed(outcomes.some(outcome => outcome.status === 'rejected'));
-      setLoading(false);
-    });
-    return () => { active = false; };
-  }, [query, kindsKey, user.id, user.spotifyConnected]);
+  const searches = useQueries({ queries: kinds.map(kind => ({
+    queryKey: accountQueryKey(user.id, 'spotify', user.spotifyUsername, 'search', query, kind),
+    queryFn: async () => (await invoke<Omit<Match, 'kind'>[]>('search_connected_spotify_catalog', { query, kind }))
+      .map(row => ({ ...row, kind })),
+    enabled: user.spotifyConnected,
+    gcTime: 60_000,
+  })) });
+  const results = searches.flatMap(search => search.data ?? []);
+  const loading = searches.some(search => search.isLoading);
+  const failed = searches.some(search => search.isError);
 
   if (!kinds.length) return <p className="text-xs text-ink-muted">{ar ? 'لا يدعم Spotify هذه المجموعة من الفلاتر لنوع واحد من النتائج.' : 'Spotify cannot apply this combination of filters to a single result type.'}</p>;
   if (!user.spotifyConnected) return <p className="text-xs text-ink-muted">{ar ? 'اربط Spotify لاستخدام فلاتر الكتالوج.' : 'Connect Spotify for provider-side catalog filters.'}</p>;

@@ -12,7 +12,9 @@
 import { Track } from '../../types';
 import { isTauriEnvironment } from '../../utils/tauriBackend';
 import { createLogger } from '../../utils/logger';
-import { getPlayEvents, StoredPlayEvent } from './playEventsService';
+import { getPlayEvents, playEventsQuery, StoredPlayEvent } from './playEventsService';
+import { getStoredAuthUserId } from '../../utils/playlistStorage';
+import { accountQueryKey, queryClient } from '../queryClient';
 import { recencyDecay, signalWeight } from './signalWeight';
 import { extractRealArtistAndTitle, isLegitArtist, looksLikePlatformId } from '../../utils/artistFilter';
 import { supabase } from '../supabaseClient';
@@ -47,13 +49,21 @@ export function scoreJumpBackIn(hoursSince: number, engagedPlays: number): numbe
   return recency * 0.7 + engagement * 0.3;
 }
 
-export async function getJumpBackIn(limit = 12): Promise<JumpBackInItem[]> {
+export function getJumpBackIn(limit = 12): Promise<JumpBackInItem[]> {
+  const account = getStoredAuthUserId() ?? 'local_user';
+  return queryClient.fetchQuery({
+    queryKey: accountQueryKey(account, 'play-events', 'jump-back-in', limit),
+    queryFn: ({ signal }) => loadJumpBackIn(account, limit, signal), staleTime: 0,
+  });
+}
+
+async function loadJumpBackIn(account: string, limit: number, signal: AbortSignal): Promise<JumpBackInItem[]> {
   // Tauri path — live SQL, always fast, never cached 6h (spec: can be real-time but shelf cache applies)
   if (isTauriEnvironment()) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const rows = await invoke<Array<{ context_id: string; context_type: string; last_played: string; engaged_plays: number; score: number }>>(
-        'get_jump_back_in', { user_id: 'local_user', days: 30, limit }
+        'get_jump_back_in', { user_id: account, days: 30, limit }
       );
       if (rows && rows.length > 0) {
         return rows.map(r => ({
@@ -68,7 +78,8 @@ export async function getJumpBackIn(limit = 12): Promise<JumpBackInItem[]> {
   }
 
   // Fallback: compute from play events in JS
-  const events = await getPlayEvents(30, 400);
+  signal.throwIfAborted();
+  const events = await queryClient.fetchQuery(playEventsQuery(account, 30, 400));
   if (events.length === 0) return [];
 
   // group by context
@@ -113,12 +124,20 @@ export interface FavouriteArtistItem {
   imageUrl?: string;
 }
 
-export async function getFavouriteArtists(limit = 20, days = 90): Promise<FavouriteArtistItem[]> {
+export function getFavouriteArtists(limit = 20, days = 90): Promise<FavouriteArtistItem[]> {
+  const account = getStoredAuthUserId() ?? 'local_user';
+  return queryClient.fetchQuery({
+    queryKey: accountQueryKey(account, 'play-events', 'favorite-artists', limit, days),
+    queryFn: ({ signal }) => loadFavouriteArtists(account, limit, days, signal), staleTime: 0,
+  });
+}
+
+async function loadFavouriteArtists(account: string, limit: number, days: number, signal: AbortSignal): Promise<FavouriteArtistItem[]> {
   if (isTauriEnvironment()) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const rows = await invoke<Array<{ artist_id: string; artist_name: string; score: number; play_count: number; last_played: string }>>(
-        'get_favourite_artists_recs', { user_id: 'local_user', days, limit }
+        'get_favourite_artists_recs', { user_id: account, days, limit }
       );
       if (rows && rows.length > 0) {
         return rows.map(r => ({
@@ -137,13 +156,13 @@ export async function getFavouriteArtists(limit = 20, days = 90): Promise<Favour
     try {
       // Perf F7: cached session (was getUser per call) + explicit columns.
       const user = await getSessionUser();
-      if (user) {
+      if (user?.id === account) {
         const { data, error } = await supabase
           .from('v_user_artist_scores')
           .select('artist_key, artist_name, decayed_score, play_count, last_played_at')
           .eq('user_id', user.id)
           .order('decayed_score', { ascending: false })
-          .limit(limit);
+          .limit(limit).abortSignal(signal);
         if (!error && data && data.length > 0) {
           return data.map((r: { artist_key?: string; artist_name?: string; decayed_score?: number | string; play_count?: number | string; last_played_at?: string }) => ({
             id: r.artist_key || '',
@@ -158,7 +177,8 @@ export async function getFavouriteArtists(limit = 20, days = 90): Promise<Favour
   }
 
   // JS fallback — compute from play events with 21-day decay per spec
-  const events = await getPlayEvents(days, 800);
+  signal.throwIfAborted();
+  const events = await queryClient.fetchQuery(playEventsQuery(account, days, 800));
   if (events.length === 0) return [];
   const now = Date.now();
   const map = new Map<string, FavouriteArtistItem>();
@@ -190,15 +210,24 @@ export async function getFavouriteArtists(limit = 20, days = 90): Promise<Favour
 // 3.4 Recents
 // ---------------------------------------------------------------------------
 
-export async function getRecents(limit = 20): Promise<StoredPlayEvent[]> {
+export function getRecents(limit = 20): Promise<StoredPlayEvent[]> {
+  const account = getStoredAuthUserId() ?? 'local_user';
+  return queryClient.fetchQuery({
+    queryKey: accountQueryKey(account, 'play-events', 'recents', limit),
+    queryFn: ({ signal }) => loadRecents(account, limit, signal), staleTime: 0,
+  });
+}
+
+async function loadRecents(account: string, limit: number, signal: AbortSignal): Promise<StoredPlayEvent[]> {
   if (isTauriEnvironment()) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      const rows = await invoke<StoredPlayEvent[]>('get_recents_recs', { user_id: 'local_user', limit });
+      const rows = await invoke<StoredPlayEvent[]>('get_recents_recs', { user_id: account, limit });
       if (rows && rows.length > 0) return rows;
     } catch {}
   }
-  const events = await getPlayEvents(90, limit * 5);
+  signal.throwIfAborted();
+  const events = await queryClient.fetchQuery(playEventsQuery(account, 90, limit * 5));
   const seen = new Set<string>();
   const out: StoredPlayEvent[] = [];
   for (const e of events) {

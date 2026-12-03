@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Track } from '../types';
-import { dataCache } from '../utils/dataCache';
 import { isLegacyDemoTrack } from '../utils/legacyDemoData';
 import { PLAYER_STATE_BASE_KEY, getPlayerStateStorageKey } from '../utils/playlistStorage';
 import { useOptionalUser } from './UserContext';
@@ -182,9 +181,6 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const userId = activeUserId;
     activeQueueUserIdRef.current = userId;
     isQueueStateHydratedRef.current = false;
-    // Recommendation shelves derive from per-account history → drop them.
-    try { dataCache.invalidate('rec_stations'); } catch { /* best-effort */ }
-    try { dataCache.invalidate('stations_page'); } catch { /* best-effort */ }
     if (!userId) {
       setQueue([]);
       setQueueIndexState(0);

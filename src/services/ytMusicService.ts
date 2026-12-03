@@ -4,7 +4,8 @@ import { Track, ArtistAlbumItem } from '../types';
 import type { DeezerApiTrack } from './catalog/core';
 import { createLogger } from '../utils/logger';
 import { TauriBackendService, isTauriEnvironment } from '../utils/tauriBackend';
-import { dataCache, CACHE_TTL } from '../utils/dataCache';
+import { CACHE_TTL } from '../utils/dataCache';
+import { persistedQueryOptions, queryClient } from './queryClient';
 
 const log = createLogger('YTMusicService');
 
@@ -34,14 +35,18 @@ class YTMusicServiceManager {
    * Tauri first: the Rust backend now serves this from the `ytmusic-rs` crate
    * (which replaced the npm `ytmusic-api` package). Falls back to Deezer charts.
    */
-  async getNewReleases(): Promise<{
+  getNewReleases() {
+    return queryClient.fetchQuery(this.newReleasesQuery());
+  }
+
+  newReleasesQuery() {
+    return persistedQueryOptions<{
     featured: Array<{ title: string; subtitle: string; coverUrl: string; artist: string; id: string }>;
     albums: ArtistAlbumItem[];
     singles: Track[];
     playlists: YTMPlaylistItem[];
-  }> {
-    return dataCache.fetchWithCache(
-      'ytmusic_new_releases',
+    }>(
+      ['catalog', 'new-releases'], 'ytmusic_new_releases_v2',
       async () => {
         // 1. Primary: Rust ytmusic home sections via Tauri
         // Sonora-port: paged country-aware home first (mixes included),
@@ -115,7 +120,7 @@ class YTMusicServiceManager {
 
         return { featured: [], albums: [], singles: [], playlists: [] };
       },
-      { ttlMs: CACHE_TTL.NEW_RELEASES }
+      { staleTime: CACHE_TTL.NEW_RELEASES }
     );
   }
 
@@ -205,8 +210,9 @@ class YTMusicServiceManager {
     const raw = (artistNameOrId || '').trim();
     if (!raw) return null;
 
-    return dataCache.fetchWithCache(
-      `ytmusic_artist_resolve_${raw.toLowerCase()}`,
+    const key = /^UC[\w-]{20,}$/.test(raw) ? raw : raw.toLowerCase();
+    return queryClient.fetchQuery(persistedQueryOptions(
+      ['youtube', 'artist-identity', key], `ytmusic_artist_resolve_${key}`,
       async () => {
         // 1. Primary: Rust crate quick artist resolve (search + artist page)
         if (isTauriEnvironment()) {
@@ -246,8 +252,8 @@ class YTMusicServiceManager {
 
         return null;
       },
-      { ttlMs: CACHE_TTL.CATALOG_METADATA }
-    );
+      { staleTime: CACHE_TTL.CATALOG_METADATA, isComplete: (artist) => !!artist }
+    ));
   }
 }
 

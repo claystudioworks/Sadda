@@ -10,7 +10,6 @@ import { isLegitArtist, isArtistStrictMatch, isLegitArtistAlbum } from '../../ut
 import { normalizeArabicText } from '../../utils/artistResolver';
 import { getArtistKey, getAlbumKey } from '../../utils/identity';
 import { searchCircuitBreaker } from '../../utils/circuitBreaker';
-import { dataCache, CACHE_TTL } from '../../utils/dataCache';
 import { lfmFetchRaw } from '../lastfmClient';
 
 const log = createLogger('Catalog');
@@ -128,7 +127,7 @@ export function fetchWithTimeout(
   input: RequestInfo | URL,
   init?: RequestInit,
   ms = 12000,
-  // Perf F6: link an external AbortSignal (e.g. from dataCache/useCachedData)
+  // Perf F6: link an external AbortSignal (e.g. from a query function)
   // so navigation-away cancels the request instead of wasting the bytes.
   externalSignal?: AbortSignal
 ): Promise<Response> {

@@ -38,7 +38,9 @@ import { getAlbumsFeaturingLikes } from './recommendation/contentBasedService';
 import { TauriBackendService } from '../utils/tauriBackend';
 import { fetchLfmRecentTracks, fetchLfmTopArtists } from './lastfmService';
 import { extractRealArtistAndTitle, isLegitArtist, looksLikePlatformId } from '../utils/artistFilter';
-import { CACHE_TTL, dataCache } from '../utils/dataCache';
+import { accountQueryKey, queryClient } from './queryClient';
+import { queryOptions } from '@tanstack/react-query';
+import { CACHE_TTL } from '../utils/dataCache';
 import { createLogger } from '../utils/logger';
 import { MIX_GRADIENTS } from '../utils/mixTones';
 
@@ -476,28 +478,41 @@ interface MixSeed {
   id?: string;
 }
 
-/**
- * Builder behind the old DailyMixesSection: seeds from Last.fm then local history, filled
- * through the existing SoundCloud station/search services, cached like the section cached it.
- * Ported here because the section itself no longer renders; the logic is unchanged.
- */
-async function buildDailyMixes(sources: SonoraFeedSources): Promise<DailyMixData[]> {
-  const cacheKey = `daily_mixes_${
-    sources.lastfmConnected && sources.lastfmUsername ? sources.lastfmUsername.trim().toLowerCase() : 'local'
-  }`;
-  const cached = dataCache.get<DailyMixData[]>(cacheKey);
-  if (cached && cached.length > 0) {
-    return cached;
-  }
+type DailyMixSources = Pick<SonoraFeedSources, 'recentlyPlayed' | 'likedTracks' | 'lastfmConnected' | 'lastfmUsername'>;
 
+export function dailyMixesQuery(account: string, sources: DailyMixSources) {
+  const username = sources.lastfmConnected ? sources.lastfmUsername?.trim().toLowerCase() || null : null;
+  const seeds = localMixSeeds(sources);
+  return queryOptions({
+    queryKey: accountQueryKey(account, 'daily-mixes', username, seeds),
+    queryFn: () => buildDailyMixes(username, seeds),
+    staleTime: ({ state }) => state.data?.some(mix => mix.tracks.length) ? CACHE_TTL.CATALOG_METADATA : 0,
+  });
+}
+
+function localMixSeeds(sources: DailyMixSources): MixSeed[] {
+  const seeds: MixSeed[] = [];
+  const seen = new Set<string>();
+  for (const track of [...sources.recentlyPlayed, ...sources.likedTracks]) {
+    const { artist } = extractRealArtistAndTitle(track.a, track.t);
+    if (!isLegitArtist(artist) || seen.has(artist.toLowerCase())) continue;
+    seen.add(artist.toLowerCase());
+    seeds.push({ title: track.t, artist, cover: track.coverUrl, id: track.id });
+    if (seeds.length === 4) break;
+  }
+  return seeds;
+}
+
+/** Seed from Last.fm and local history, then fill via SoundCloud. */
+async function buildDailyMixes(username: string | null, localSeeds: MixSeed[]): Promise<DailyMixData[]> {
   const seeds: MixSeed[] = [];
   const seenArtists = new Set<string>();
 
-  if (sources.lastfmConnected && sources.lastfmUsername?.trim()) {
+  if (username) {
     try {
       const [lfmTop, lfmRecent] = await Promise.all([
-        fetchLfmTopArtists(sources.lastfmUsername.trim(), '1month', 6).catch(() => []),
-        fetchLfmRecentTracks(sources.lastfmUsername.trim(), 15).catch(() => []),
+        fetchLfmTopArtists(username, '1month', 6).catch(() => []),
+        fetchLfmRecentTracks(username, 15).catch(() => []),
       ]);
 
       for (const topArt of lfmTop) {
@@ -524,14 +539,9 @@ async function buildDailyMixes(sources: SonoraFeedSources): Promise<DailyMixData
     }
   }
 
-  const pool = [...sources.recentlyPlayed, ...sources.likedTracks];
-  for (const item of pool) {
+  for (const seed of localSeeds) {
     if (seeds.length >= 4) break;
-    const { artist } = extractRealArtistAndTitle(item.a, item.t);
-    if (isLegitArtist(artist) && !seenArtists.has(artist.toLowerCase())) {
-      seenArtists.add(artist.toLowerCase());
-      seeds.push({ title: item.t, artist, cover: item.coverUrl, id: item.id });
-    }
+    if (!seenArtists.has(seed.artist.toLowerCase())) seeds.push(seed);
   }
 
   if (seeds.length === 0) {
@@ -576,9 +586,6 @@ async function buildDailyMixes(sources: SonoraFeedSources): Promise<DailyMixData
     });
   }
 
-  if (generated.length > 0) {
-    dataCache.set(cacheKey, generated, CACHE_TTL.CATALOG_METADATA);
-  }
   return generated;
 }
 
@@ -679,9 +686,9 @@ function rejectedReason(results: PromiseSettledResult<unknown>[]): string {
  * Each builder is independent, so one failing source never sinks the whole shelf stack; when
  * every one of them rejects the lot fails and `fed` schedules the next try.
  */
-async function buildSections(sources: SonoraFeedSources): Promise<SonoraSection[]> {
+async function buildSections(sources: SonoraFeedSources, account: string): Promise<SonoraSection[]> {
   const settled = await Promise.allSettled([
-    buildDailyMixes(sources),
+    queryClient.fetchQuery(dailyMixesQuery(account, sources)),
     generateTopMixes({
       k: 6,
       allTracksPool: sources.candidatePool,
@@ -761,9 +768,9 @@ async function buildSections(sources: SonoraFeedSources): Promise<SonoraSection[
 }
 
 /** Builds one whole lot, mirroring `client.home_paged()`. */
-export async function buildSonoraFeed(sources: SonoraFeedSources): Promise<SonoraHomeFeed> {
+export async function buildSonoraFeed(sources: SonoraFeedSources, account: string): Promise<SonoraHomeFeed> {
   const listenAgain = dedupeTracks(sources.recentlyPlayed);
-  const sections = await buildSections(sources);
+  const sections = await buildSections(sources, account);
   const quickPicks = sources.providerPicks && sources.providerPicks.length > 0 ? sources.providerPicks : undefined;
   return { listenAgain, quickPicks, sections };
 }
@@ -804,7 +811,7 @@ export interface SonoraHomeFeedView {
  * `feed` on mount, `mix` whenever the library changes, the RETRIES schedule when a fetch ends
  * with nothing, and `setVisible` gating for the keep-alive home page.
  */
-export function useSonoraHomeFeed(sources: SonoraFeedSources): SonoraHomeFeedView {
+export function useSonoraHomeFeed(sources: SonoraFeedSources, account: string): SonoraHomeFeedView {
   const seedRef = useRef<number>(0);
   if (seedRef.current === 0) {
     seedRef.current = Math.floor(Math.random() * 0xffffffff) >>> 0 || 1;
@@ -848,7 +855,13 @@ export function useSonoraHomeFeed(sources: SonoraFeedSources): SonoraHomeFeedVie
     dispatch({ type: 'feed/start' });
 
     try {
-      const lot = await buildSonoraFeed(sourcesRef.current);
+      const inputs = sourcesRef.current;
+      const lot = await queryClient.fetchQuery({
+        queryKey: accountQueryKey(account, 'home', 'fallback'),
+        queryFn: () => buildSonoraFeed(inputs, account),
+        // The Home reducer owns retry timing, including successful but empty feeds.
+        staleTime: 0,
+      });
       dispatch({ type: 'feed/land', feed: lot });
     } catch (error) {
       log.warn(`home: cannot load the feed: ${error instanceof Error ? error.message : String(error)}`);
@@ -861,7 +874,7 @@ export function useSonoraHomeFeed(sources: SonoraFeedSources): SonoraHomeFeedVie
       dispatch({ type: 'feed/fed' });
       mixLibraryPicks();
     }
-  }, [mixLibraryPicks]);
+  }, [account, mixLibraryPicks]);
 
   /** Port of `Home::retry`: asks for the feed again with the pauses between tries started over. */
   const retry = useCallback(() => {

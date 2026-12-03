@@ -55,6 +55,8 @@ export interface StoredPlayEvent {
 }
 
 import { getPlayEventsStorageKey, getStoredAuthUserId } from '../../utils/playlistStorage';
+import { accountQueryKey, queryClient } from '../queryClient';
+import { queryOptions } from '@tanstack/react-query';
 
 const LEGACY_KEY = 'sadda_play_events_v1';
 
@@ -203,6 +205,9 @@ async function flushPendingEvents(): Promise<void> {
       writeSQLiteBatch(batch),
       writeSupabaseBatch(batch),
     ]);
+    for (const id of new Set(batch.map(event => event.user_id))) {
+      void queryClient.invalidateQueries({ queryKey: accountQueryKey(id, 'play-events') });
+    }
   } finally {
     flushing = false;
     if (PENDING_EVENTS.length > 0) {
@@ -258,8 +263,21 @@ export async function logPlayEvent(input: PlayEventInput): Promise<StoredPlayEve
 /**
  * Retrieve recent play events (newest first). Tries SQLite first, then Supabase, then localStorage.
  */
-export async function getPlayEvents(days = 90, limit = 200): Promise<StoredPlayEvent[]> {
-  const scopedUserId = resolveLocalUserId();
+export function playEventsQuery(account: string | null, days: number, limit: number) {
+  const scopedUserId = resolveLocalUserId(account ?? '');
+  return queryOptions({
+    queryKey: accountQueryKey(scopedUserId, 'play-events', days, limit),
+    queryFn: ({ signal }) => loadPlayEvents(scopedUserId, days, limit, signal),
+    staleTime: 0,
+    gcTime: 60_000,
+  });
+}
+
+export function getPlayEvents(days = 90, limit = 200): Promise<StoredPlayEvent[]> {
+  return queryClient.fetchQuery(playEventsQuery(resolveLocalUserId(), days, limit));
+}
+
+async function loadPlayEvents(scopedUserId: string, days: number, limit: number, signal: AbortSignal): Promise<StoredPlayEvent[]> {
   // 1) SQLite (filtered by the current account)
   if (isTauriEnvironment()) {
     try {
@@ -273,7 +291,7 @@ export async function getPlayEvents(days = 90, limit = 200): Promise<StoredPlayE
     try {
       // Perf F7: cached session + explicit columns (was getUser + select('*')).
       const user = await getSessionUser();
-      if (user) {
+      if (user?.id === scopedUserId) {
         const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
         const { data, error } = await supabase
           .from('play_events')
@@ -281,12 +299,13 @@ export async function getPlayEvents(days = 90, limit = 200): Promise<StoredPlayE
           .eq('user_id', user.id)
           .gte('started_at', cutoff)
           .order('started_at', { ascending: false })
-          .limit(limit);
+          .limit(limit).abortSignal(signal);
         if (!error && data && data.length > 0) return data as StoredPlayEvent[];
       }
     } catch {}
   }
   // 3) localStorage fallback (current account only)
+  signal.throwIfAborted();
   try {
     const scopedKey = resolveLegacyKey(scopedUserId);
     migrateLegacyLogOnce(scopedKey);

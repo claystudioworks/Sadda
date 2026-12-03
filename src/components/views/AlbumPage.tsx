@@ -1,17 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AlbumPageSkeleton } from '../common/Skeleton';
 import { usePlayerStatic } from '../../context/PlayerContext';
-import { Track, AlbumPageData, AlbumTarget, ArtistAlbumItem } from '../../types';
-import { fetchFullAlbumPageData } from '../../services/catalogService';
+import { Track, AlbumTarget, ArtistAlbumItem } from '../../types';
+import { albumPageQuery } from '../../services/catalog/album';
+import { useQuery } from '@tanstack/react-query';
 import { SFSymbol } from '../icons/SFSymbol';
 import { Button } from '@pikoloo/darwin-ui';
 import { TrackRow } from '../TrackRow';
 import { useTrackListHandlers } from '../../hooks/useTrackListHandlers';
 import { totalDurationSeconds } from '../../lib/format';
 
-import { useCachedData } from '../../hooks/useCachedData';
-import { getAlbumKey, isTrackLiked } from '../../utils/identity';
-import { CACHE_TTL } from '../../utils/dataCache';
+import { isTrackLiked } from '../../utils/identity';
 import { shuffled } from '../../utils/shuffle';
 
 const EMPTY_TRACKS: Track[] = [];
@@ -77,32 +76,10 @@ export const AlbumPage: React.FC = () => {
   const artistName = effectiveTarget?.artist || '';
   const albumName = effectiveTarget?.album || effectiveTarget?.name || '';
   const albumId = effectiveTarget?.id;
-  const releaseType = effectiveTarget?.type;
-  const cacheKey = effectiveTarget
-    ? `sadda_full_album_page_${getAlbumKey(effectiveTarget)}`
-    : null;
-
-  const { data: rawAlbumData, isLoading, error: albumError, refresh: refreshAlbum } = useCachedData<AlbumPageData>(
-    cacheKey,
-    () => fetchFullAlbumPageData(effectiveTarget || { artist: artistName, album: albumName, type: releaseType }),
-    {
-      ttlMs: CACHE_TTL.CATALOG_METADATA,
-      enabled: Boolean(albumId || (artistName && albumName)),
-      // Backstop above the 20s invoke budget: stops the wait, evicts the
-      // stuck in-flight request, and surfaces an error so the page can
-      // offer Retry instead of hanging on the skeleton forever.
-      timeoutMs: 25_000,
-    }
-  );
-
-  const lastAlbumDataRef = useRef<AlbumPageData | null>(null);
-  if (rawAlbumData) {
-    lastAlbumDataRef.current = rawAlbumData;
-  }
-  // The retained copy only covers the exit animation (target cleared while
-  // navigating away). It must never stand in for a different album that is
-  // still loading or genuinely missing.
-  const albumData = rawAlbumData || (!activeAlbumData && !isLoading ? lastAlbumDataRef.current : null);
+  const { data: albumData, isLoading, error: albumError, refetch: refreshAlbum } = useQuery({
+    ...albumPageQuery({ ...effectiveTarget, artist: artistName, album: albumName }),
+    enabled: Boolean(albumId || (artistName && albumName)),
+  });
 
   const isSavedInLibrary = Boolean(
     playlists.some(

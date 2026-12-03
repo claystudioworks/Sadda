@@ -12,7 +12,6 @@ import { isLegitArtist, isArtistStrictMatch, isLegitArtistAlbum } from '../../ut
 import { normalizeArabicText } from '../../utils/artistResolver';
 import { getArtistKey, getAlbumKey } from '../../utils/identity';
 import { searchCircuitBreaker } from '../../utils/circuitBreaker';
-import { dataCache, CACHE_TTL } from '../../utils/dataCache';
 import { lfmFetchRaw } from '../lastfmClient';
 
 const log = createLogger('Catalog');

@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useUser } from '../../context/UserContext';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { createLogger } from '../../utils/logger';
+import { accountQueryKey, fetchTransientQuery } from '../../services/queryClient';
 import { AuthLayout } from './AuthLayout';
 import { openExternalUrl, TauriBackendService } from '../../utils/tauriBackend';
 import { Button, Input } from '@pikoloo/darwin-ui';
@@ -39,8 +40,9 @@ export const SoundCloudAuth: React.FC = () => {
     setErrorMessage('');
 
     try {
-      log.info('Fetching SoundCloud library via resolver for:', cleanInput);
-      const libraryData = await TauriBackendService.fetchMySoundCloudLibrary(cleanInput);
+      log.info('Fetching SoundCloud library');
+      const libraryData = await fetchTransientQuery(accountQueryKey(user.id, 'soundcloud-auth', 'library'),
+        () => TauriBackendService.fetchMySoundCloudLibrary(cleanInput));
 
       if (!libraryData) {
         throw new Error('Could not resolve SoundCloud user profile. Please check the username or link.');

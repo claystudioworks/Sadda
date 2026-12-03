@@ -1,5 +1,7 @@
 import { hasBackendCode } from './backend/errors';
-import type { DailyMixData, Track } from '../types';
+import type { DailyMixData, Track, UserProfile } from '../types';
+import { queryOptions } from '@tanstack/react-query';
+import { accountQueryKey, queryClient } from '../services/queryClient';
 import {
   fetchSpotifyPlaylistDetails,
   spotifySonoraPlaylistDetail,
@@ -31,28 +33,42 @@ export function parseSpotifyBrowseLink(input: string): SpotifyBrowseTarget | nul
   }
 }
 
-export async function loadSpotifyPlaylist(
-  playlist: Pick<SpotifyPublicPlaylist, 'id'> & Partial<SpotifyPublicPlaylist>,
-  artistSeed = 'Spotify',
-): Promise<DailyMixData> {
+type SpotifyAccount = Pick<UserProfile, 'id' | 'spotifyUsername' | 'spotifyConnected'>;
+
+export function spotifyPlaylistQuery(user: SpotifyAccount, id: string) {
+  return queryOptions({
+    queryKey: accountQueryKey(user.id, 'spotify', user.spotifyConnected ? user.spotifyUsername : null, 'playlist', id),
+    queryFn: () => fetchSpotifyPlaylist(id),
+  });
+}
+
+async function fetchSpotifyPlaylist(id: string) {
   let detail: Awaited<ReturnType<typeof spotifySonoraPlaylistDetail>> | null = null;
   let tracks: Track[] = [];
   try {
-    detail = await spotifySonoraPlaylistDetail(playlist.id);
+    detail = await spotifySonoraPlaylistDetail(id);
     tracks = detail?.tracks ?? [];
   } catch (error) {
     if (!hasBackendCode(error, 'auth')) {
-      tracks = await spotifySonoraPlaylistTracks(playlist.id).catch(() => []);
+      tracks = await spotifySonoraPlaylistTracks(id).catch(() => []);
     }
   }
   if (!tracks.length && !detail?.title) {
-    const fallback = await fetchSpotifyPlaylistDetails(`https://open.spotify.com/playlist/${playlist.id}`);
+    const fallback = await fetchSpotifyPlaylistDetails(`https://open.spotify.com/playlist/${id}`);
     if (fallback?.tracks.length) {
       detail = fallback;
       tracks = fallback.tracks;
     }
   }
   if (!detail?.title && !tracks.length) throw new Error('Spotify playlist unavailable');
+  return { detail, tracks };
+}
+
+export function spotifyPlaylistMix(
+  { detail, tracks }: Awaited<ReturnType<typeof fetchSpotifyPlaylist>>,
+  playlist: Pick<SpotifyPublicPlaylist, 'id'> & Partial<SpotifyPublicPlaylist>,
+  artistSeed = 'Spotify',
+): DailyMixData {
   return {
     id: `spotify_playlist_${playlist.id}`,
     title: detail?.title || playlist.title || 'Spotify playlist',
@@ -62,4 +78,12 @@ export async function loadSpotifyPlaylist(
     bgGradient: '',
     tracks,
   };
+}
+
+export async function loadSpotifyPlaylist(
+  user: SpotifyAccount,
+  playlist: Pick<SpotifyPublicPlaylist, 'id'> & Partial<SpotifyPublicPlaylist>,
+  artistSeed?: string,
+): Promise<DailyMixData> {
+  return spotifyPlaylistMix(await queryClient.fetchQuery(spotifyPlaylistQuery(user, playlist.id)), playlist, artistSeed);
 }

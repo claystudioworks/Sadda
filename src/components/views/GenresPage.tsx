@@ -1,20 +1,17 @@
 import { YouTubeService } from '../../services/youtubeService';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { TauriBackendService } from '../../utils/tauriBackend';
 import { Art } from '../common/Art';
 import { SFSymbol } from '../icons/SFSymbol';
 import { Track } from '../../types';
-import { createLogger } from '../../utils/logger';
-
-const log = createLogger('GenresPage');
 
 interface GenreItem { id: string; name: string }
 interface GenreSectionItem {
   kind: string; id: string; name: string; artist: string;
   t: string; a: string; d: string; durationSec?: number | null; coverUrl: string;
 }
-interface GenreSection { title: string; items: GenreSectionItem[] }
 
 /** Moods & genres browser (YouTube Music `FEmusic_moods_and_genres`).
  * Backend (`fetch_ytmusic_genres` / `fetch_ytmusic_genre_page`) is
@@ -23,35 +20,18 @@ interface GenreSection { title: string; items: GenreSectionItem[] }
 export const GenresPage: React.FC = () => {
   const { language, playTrack, inspectArtist, openAlbumPage, currentView, setCurrentView, openMix } = usePlayerStatic();
   const isRtl = language === 'ar';
-  const [genres, setGenres] = useState<GenreItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: genres = [], isLoading: loading } = useQuery({
+    queryKey: ['youtube', 'genres'],
+    queryFn: async () => await TauriBackendService.fetchYTMusicGenres() ?? [],
+    staleTime: 30 * 60_000,
+  });
   const selected = genres.find(genre => currentView === `browse-genre:${encodeURIComponent(genre.id)}`) ?? null;
-  const [sections, setSections] = useState<GenreSection[]>([]);
-  const [sectionsLoading, setSectionsLoading] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await TauriBackendService.fetchYTMusicGenres();
-        if (!cancelled && list) setGenres(list);
-      } catch (e) { log.warn('fetch genres failed', e); }
-      if (!cancelled) setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    if (!selected) return;
-    let active = true;
-    setSectionsLoading(true);
-    TauriBackendService.fetchYTMusicGenrePage(selected.id).then(result => {
-      if (active) setSections(result ?? []);
-    }).catch(error => log.warn('fetch genre page failed', error)).finally(() => {
-      if (active) setSectionsLoading(false);
-    });
-    return () => { active = false; };
-  }, [selected]);
+  const { data: sections = [], isLoading: sectionsLoading } = useQuery({
+    queryKey: ['youtube', 'genre', selected?.id],
+    queryFn: async () => selected ? await TauriBackendService.fetchYTMusicGenrePage(selected.id) ?? [] : [],
+    enabled: !!selected,
+    staleTime: 30 * 60_000,
+  });
 
   const openGenre = (genre: GenreItem) => setCurrentView(`browse-genre:${encodeURIComponent(genre.id)}`);
 
@@ -72,9 +52,9 @@ export const GenresPage: React.FC = () => {
       if (it.kind === 'artist') inspectArtist(it.name || it.artist);
       else if (it.kind === 'album') openAlbumPage({ id: it.id, album: it.name, artist: it.artist });
       else if (it.kind === 'playlist' && /^[\w-]+$/.test(it.id)) {
-        void YouTubeService.resolveYouTubeLink('https://music.youtube.com/playlist?list=' + it.id).then(result => {
+        void YouTubeService.getCatalogPlaylist(it.id).then(result => {
           if (result?.tracks.length) openMix({ id: it.id, title: result.title || it.name, artistSeed: 'YouTube Music', description: result.description ?? '', coverUrl: result.artwork_url, bgGradient: '', tracks: result.tracks });
-        });
+        }).catch(() => { /* display-only fallback */ });
       }
     } catch { /* display-only fallback */ }
   };

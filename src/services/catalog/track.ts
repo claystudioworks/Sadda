@@ -10,7 +10,12 @@ import { isLegitArtist, isArtistStrictMatch, isLegitArtistAlbum } from '../../ut
 import { normalizeArabicText } from '../../utils/artistResolver';
 import { getArtistKey, getAlbumKey } from '../../utils/identity';
 import { searchCircuitBreaker } from '../../utils/circuitBreaker';
-import { dataCache, CACHE_TTL } from '../../utils/dataCache';
+import { CACHE_TTL } from '../../utils/dataCache';
+import type { TrackPageData } from '../../types';
+import { playbackTrackKey } from '../../utils/identity';
+import { looksLikeLocalFile } from '../../utils/localFile';
+import { accountQueryKey, persistedQueryOptions, queryClient } from '../queryClient';
+import { queryOptions } from '@tanstack/react-query';
 import { lfmFetchRaw } from '../lastfmClient';
 import { pickSameRecording, RecordingFields } from '../../utils/recordingMatch';
 import { isPlaceholderAlbum } from '../../utils/albumName';
@@ -28,10 +33,8 @@ const log = createLogger('Catalog');
 import { fetchDeezerApiSafe, cleanText, DeezerApiTrack } from './core';
 import { fetchWithTimeout, resolveHighResArtistImage, fetchFullArtistPageData } from '../catalogService';
 
-// Perf F1: bounded persistent LRU (was unbounded raw localStorage keys) +
-// shared in-flight promises (was one 4-provider fan-out per mounted cover).
+// Keep the bounded public URL snapshot, and share provider reads through Query.
 const coverLru = localStorageLru('sadda_cover_v2_', { max: 500 });
-const coverInflight = new Map<string, Promise<string>>();
 
 /**
  * High-resolution track cover resolver (Deezer, iTunes, Last.fm)
@@ -54,16 +57,14 @@ export async function resolveTrackCover(artist: string, title: string, album?: s
     }
   } catch (e) { }
 
-  const running = coverInflight.get(cacheKey);
-  if (running) return running;
-  const p = resolveTrackCoverInner(cleanArtist, cleanTitle, album, cacheKey).finally(() => {
-    coverInflight.delete(cacheKey);
+  return queryClient.fetchQuery({
+    queryKey: ['catalog', 'artwork', 'track', cleanArtist.toLowerCase(), cleanTitle.toLowerCase(), (album ?? '').trim().toLowerCase()],
+    queryFn: () => resolveTrackCoverInner(cleanArtist, cleanTitle, cacheKey),
+    staleTime: ({ state }) => state.data ? CACHE_TTL.CATALOG_METADATA : 0,
   });
-  coverInflight.set(cacheKey, p);
-  return p;
 }
 
-async function resolveTrackCoverInner(cleanArtist: string, cleanTitle: string, album: string | undefined, cacheKey: string): Promise<string> {
+async function resolveTrackCoverInner(cleanArtist: string, cleanTitle: string, cacheKey: string): Promise<string> {
 
   const query = `${cleanArtist} ${cleanTitle}`.trim();
 
@@ -258,15 +259,31 @@ function parseTags(tagString?: string): string[] {
     .filter((t) => t && t.length > 1 && !t.startsWith('soundcloud:'));
 }
 
-export async function fetchFullTrackPageData(track: Track): Promise<any> {
+export function trackPageQuery(track: Track, account = 'local') {
+  const key = [playbackTrackKey(track), track.a, track.t, track.album] as const;
+  const isPrivate = track.isUserEdited || ['subsonic', 'local'].includes(track.sourcePlatform ?? '') ||
+    [track.id, track.audioUrl, track.coverUrl].some(ref => ref &&
+      (/^(sub_|local_|file:|blob:|asset:|https?:\/\/asset\.localhost)/.test(ref) || looksLikeLocalFile(ref)));
+  if (isPrivate) {
+    return queryOptions<TrackPageData>({
+      queryKey: accountQueryKey(account, 'catalog', 'track', ...key),
+      queryFn: () => resolveFullTrackPageData(track),
+    });
+  }
+  return persistedQueryOptions(['catalog', 'track', ...key], `sadda_full_track_page_v2_${JSON.stringify(key)}`,
+    () => resolveFullTrackPageData(track), {
+      staleTime: CACHE_TTL.CATALOG_METADATA,
+      isComplete: (page) => !!page?.title && !!page.artist,
+    });
+}
+
+export function fetchFullTrackPageData(track: Track): Promise<TrackPageData> {
+  return queryClient.fetchQuery(trackPageQuery(track));
+}
+
+async function resolveFullTrackPageData(track: Track): Promise<TrackPageData> {
   const cleanTitle = (track.t || '').trim();
   const cleanArtist = (track.a || '').trim();
-  const cacheKey = `sadda_full_track_page_${cleanArtist.toLowerCase()}_${cleanTitle.toLowerCase()}`;
-
-  const cached = dataCache.get<any>(cacheKey);
-  if (cached && cached.title && cached.artist) {
-    return cached;
-  }
 
   const isSoundCloud = Boolean(
     track.id?.startsWith('sc_') ||
@@ -340,7 +357,7 @@ export async function fetchFullTrackPageData(track: Track): Promise<any> {
     }
 
     const waveformSrc = scDetails?.waveform;
-    const waveform = (!Array.isArray(waveformSrc) && waveformSrc?.samples) || (Array.isArray(waveformSrc) ? waveformSrc : (raw.waveform_url ? raw.waveform_url : undefined));
+    const waveform = Array.isArray(waveformSrc) ? waveformSrc : waveformSrc?.samples;
 
     const soundcloudData = {
       playbackCount: raw.playback_count,
@@ -354,7 +371,7 @@ export async function fetchFullTrackPageData(track: Track): Promise<any> {
       relatedTracks,
     };
 
-    const fullData = {
+    const fullData: TrackPageData = {
       id: track.id,
       title: track.t,
       artist: track.a,
@@ -371,7 +388,6 @@ export async function fetchFullTrackPageData(track: Track): Promise<any> {
       scSpecific: soundcloudData,
     };
 
-    dataCache.set(cacheKey, fullData, CACHE_TTL.CATALOG_METADATA);
     return fullData;
   }
 
@@ -499,7 +515,7 @@ export async function fetchFullTrackPageData(track: Track): Promise<any> {
     .filter((t) => t.t.toLowerCase() !== cleanTitle.toLowerCase())
     .slice(0, 10);
 
-  const fullData = {
+  const fullData: TrackPageData = {
     id: track.id,
     title: cleanTitle,
     artist: cleanArtist,
@@ -526,8 +542,6 @@ export async function fetchFullTrackPageData(track: Track): Promise<any> {
     moreByArtist,
     source: 'generic',
   };
-
-  dataCache.set(cacheKey, fullData, CACHE_TTL.CATALOG_METADATA);
 
   return fullData;
 }

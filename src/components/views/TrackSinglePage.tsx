@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePlayerClock, usePlayerStatic } from '../../context/PlayerContext';
-import { Track, TrackPageData, SoundCloudComment } from '../../types';
-import { fetchFullTrackPageData } from '../../services/catalogService';
+import { useUser } from '../../context/UserContext';
+import { Track, SoundCloudComment } from '../../types';
+import { trackPageQuery } from '../../services/catalog/track';
+import { skipToken, useQuery } from '@tanstack/react-query';
 import { extractDominantColor, ExtractedColor } from '../../utils/colorExtractor';
 import { PlayButton } from '../PlayButton';
 import { EmptyState } from '../common/EmptyState';
@@ -12,8 +14,6 @@ import { cn } from '../../lib/utils';
 import { Art } from '../common/Art';
 import { SoundCloudWaveformSeekbar } from '../SoundCloudWaveformSeekbar';
 
-import { useCachedData } from '../../hooks/useCachedData';
-import { CACHE_TTL } from '../../utils/dataCache';
 import { albumTargetFromTrack } from '../../utils/trackArtists';
 
 function formatNumber(num?: number): string {
@@ -34,6 +34,7 @@ function parseTags(tagString?: string): string[] {
 
 export const TrackSinglePage: React.FC = () => {
   const { elapsedTime, durationTime } = usePlayerClock();
+  const { user } = useUser();
   const {
     activeTrackData,
     currentTrack,
@@ -53,21 +54,9 @@ export const TrackSinglePage: React.FC = () => {
     lastTrackRef.current = activeTrackData;
   }
   const track = activeTrackData || lastTrackRef.current;
-  const cleanTitle = (track?.t || '').trim();
-  const cleanArtist = (track?.a || '').trim();
-  const trackKey = track ? `sadda_full_track_page_${cleanArtist.toLowerCase()}_${cleanTitle.toLowerCase()}` : null;
-
-  const { data: rawDetails, isLoading: isLoadingDetails } = useCachedData<TrackPageData>(
-    trackKey,
-    () => fetchFullTrackPageData(track!),
-    { ttlMs: CACHE_TTL.CATALOG_METADATA, enabled: Boolean(track) }
+  const { data: details, isLoading: isLoadingDetails } = useQuery(
+    track ? trackPageQuery(track, user.id) : { queryKey: ['catalog', 'track', null], queryFn: skipToken },
   );
-
-  const lastDetailsRef = React.useRef<TrackPageData | null>(null);
-  if (rawDetails) {
-    lastDetailsRef.current = rawDetails;
-  }
-  const details = rawDetails || (isLoadingDetails ? null : lastDetailsRef.current);
 
   const [dominantColor, setDominantColor] = useState<ExtractedColor | null>(null);
   const [isDescExpanded, setIsDescExpanded] = useState(false);

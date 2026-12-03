@@ -7,6 +7,7 @@ import { setStoredLfmSession, clearStoredLfmSession } from '../services/lastfmSe
 import { YTMusicService } from '../services/ytMusicService';
 import { supabase, isCloudConfigured } from '../services/supabaseClient';
 import { SADDA_WEB_URL } from '../services/saddaCloud';
+import { accountQueryKey, queryClient } from '../services/queryClient';
 import { friendlyAuthError } from '../utils/friendlyError';
 import { TauriBackendService } from '../utils/tauriBackend';
 import { clearAccountScopedPlainKeys } from '../utils/playlistStorage';
@@ -244,10 +245,18 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user]);
 
-  // One-time migration: backfill real artist ids for legacy name-keyed follow
-  // entries created before id propagation existed. Runs once per app launch,
-  // capped, sequential, best-effort — entries that fail to resolve stay
-  // name-keyed and are retried on the next launch.
+  // Account-scoped data must not survive sign-out or an account switch.
+  const previousQueryAccount = useRef(user.id);
+  useEffect(() => {
+    const previous = previousQueryAccount.current;
+    if (previous !== user.id) {
+      queryClient.removeQueries({ queryKey: accountQueryKey(previous) });
+      previousQueryAccount.current = user.id;
+    }
+  }, [user.id]);
+
+  // Backfill older entries that predate ID propagation. Run once per launch;
+  // failures stay name-keyed and are retried next time.
   const backfillRanRef = useRef(false);
   useEffect(() => {
     if (backfillRanRef.current) return;

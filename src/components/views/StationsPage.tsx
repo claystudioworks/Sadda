@@ -1,8 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { useUser } from '../../context/UserContext';
-import { RecommendedStation, generateRecommendedStations } from '../../services/recommendationEngine';
-import { useCachedData } from '../../hooks/useCachedData';
+import { generateRecommendedStations } from '../../services/recommendationEngine';
+import { useQuery } from '@tanstack/react-query';
+import { accountQueryKey } from '../../services/queryClient';
+import { playbackTrackKey } from '../../utils/identity';
 import { EmptyState } from '../common/EmptyState';
 import { CACHE_TTL } from '../../utils/dataCache';
 import { StationCard } from '../StationCard';
@@ -19,20 +21,13 @@ export const StationsPage: React.FC = () => {
     ...((playlists.find((p) => p.id === 'liked_songs')?.customTracks) || []),
   ], [playlists]);
 
-  const cacheKey = useMemo(() => {
-    return `stations_page_${recentlyPlayed.length}_${likedTracks.length}_${user.lastfmConnected ? user.lastfmUsername : ''}`;
-  }, [recentlyPlayed.length, likedTracks.length, user.lastfmConnected, user.lastfmUsername]);
-
-  const { data: cachedStations, isLoading } = useCachedData<RecommendedStation[]>(
-    cacheKey,
-    () => generateRecommendedStations(
-      recentlyPlayed,
-      likedTracks,
-      18,
-      user.lastfmConnected ? user.lastfmUsername : null
-    ),
-    { ttlMs: CACHE_TTL.STATIONS }
-  );
+  const lastfmUsername = user.lastfmConnected ? user.lastfmUsername : null;
+  const { data: cachedStations, isLoading } = useQuery({
+    queryKey: accountQueryKey(user.id, 'stations', lastfmUsername, recentlyPlayed.length, likedTracks.length,
+      recentlyPlayed[0] && playbackTrackKey(recentlyPlayed[0])),
+    queryFn: () => generateRecommendedStations(recentlyPlayed, likedTracks, 18, lastfmUsername),
+    staleTime: CACHE_TTL.STATIONS,
+  });
 
   const stations = cachedStations || [];
 

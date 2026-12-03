@@ -17,6 +17,7 @@ import type { Track } from '../types';
 import { fetchRemotePlaylist, addToUserLibrary, acceptCollabInvite, getPublishedRemoteId, savePublishedRemoteId } from '../services/saddaCloud';
 import { TauriBackendService } from '../utils/tauriBackend';
 import { createLogger } from '../utils/logger';
+import { accountQueryKey, fetchTransientQuery } from '../services/queryClient';
 
 const log = createLogger('JamBridge');
 
@@ -55,7 +56,9 @@ export const JamBridge: React.FC = () => {
     syncJamRoom,
     updateJamRoomTrack,
   } = useJam();
-  const { setAuthStep } = useUser();
+  const { user, setAuthStep } = useUser();
+  const accountRef = useRef(user.id);
+  accountRef.current = user.id;
 
   // Ref-tracked values for use inside event handlers without stale closures
   const currentTrackRef = useRef(currentTrack);
@@ -218,6 +221,10 @@ export const JamBridge: React.FC = () => {
   // sadda://invite/<token>, or links from a configured web host)
   useEffect(() => {
     let unlistenFn: (() => void) | undefined;
+    let live = true;
+    const isCurrentAccount = () => accountRef.current === user.id;
+    const readPlaylist = (id: string) => fetchTransientQuery(accountQueryKey(user.id, 'cloud-playlist'),
+      signal => fetchRemotePlaylist(id, signal));
 
     const importRemotePlaylist = async (remoteId: string, action?: string) => {
       // Debounce if same link requested within 2 seconds
@@ -228,13 +235,15 @@ export const JamBridge: React.FC = () => {
       }
       handledLinksRef.current.set(remoteId, Date.now());
 
-      const remote = await fetchRemotePlaylist(remoteId);
+      const remote = await readPlaylist(remoteId).catch(() => null);
+      if (!isCurrentAccount()) return;
       if (!remote) {
         showToast('Playlist not found on Sadda Cloud', 'error');
         return;
       }
       if (action === 'add') {
         const ok = await addToUserLibrary(remoteId);
+        if (!isCurrentAccount()) return;
         if (ok) log.info('Added to user library', { remoteId });
       }
 
@@ -279,6 +288,7 @@ export const JamBridge: React.FC = () => {
       handledLinksRef.current.set(token, Date.now());
 
       const res = await acceptCollabInvite(token);
+      if (!isCurrentAccount()) return;
       if (!res.ok) {
         const msgs = {
           auth_required: 'Sign in with a Sadda ID to accept this invite',
@@ -292,7 +302,8 @@ export const JamBridge: React.FC = () => {
         return;
       }
       log.info('Collab invite accepted via deep link', res);
-      const remote = await fetchRemotePlaylist(res.playlistId);
+      const remote = await readPlaylist(res.playlistId).catch(() => null);
+      if (!isCurrentAccount()) return;
       if (!remote) {
         showToast('Playlist not found on Sadda Cloud', 'error');
         return;
@@ -361,13 +372,15 @@ export const JamBridge: React.FC = () => {
     };
 
     TauriBackendService.onDeepLink(handleDeepLink).then((fn) => {
-      unlistenFn = fn;
+      if (live) unlistenFn = fn;
+      else fn?.();
     });
 
     return () => {
+      live = false;
       if (unlistenFn) unlistenFn();
     };
-  }, [joinJam, createPlaylist, updatePlaylist, openPlaylist, showToast, setAuthStep]);
+  }, [joinJam, createPlaylist, updatePlaylist, openPlaylist, showToast, setAuthStep, user.id]);
 
   // This component renders nothing — it's a pure logic bridge
   return null;

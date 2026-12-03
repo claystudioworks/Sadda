@@ -1,7 +1,7 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { usePlayerStatic } from '../../../context/PlayerContext';
 import type { ArtistShelf, ArtistShelfItem, Track } from '../../../types';
-import { TauriBackendService } from '../../../utils/tauriBackend';
+import { YouTubeService } from '../../../services/youtubeService';
 import { stripVlPrefix } from '../../../utils/ytmIds';
 import { mixGradientFor } from '../../../utils/mixTones';
 import { createLogger } from '../../../utils/logger';
@@ -160,7 +160,7 @@ export const ArtistShelves: React.FC<{ shelves: ArtistShelf[]; artistName: strin
     const listId = stripVlPrefix(raw);
     setBusyId(raw);
     try {
-      const tracks = await TauriBackendService.resolveYouTubePlaylist(`https://music.youtube.com/playlist?list=${listId}`);
+      const tracks = await YouTubeService.getCatalogPlaylistTracks(listId);
       if (!tracks || tracks.length === 0) {
         showToast(isRtl ? 'تعذر تحميل هذه القائمة' : 'Could not load this playlist', 'error');
         return;

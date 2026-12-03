@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { accountQueryKey } from '../../services/queryClient';
 import { useUser } from '../../context/UserContext';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import {
@@ -6,9 +8,8 @@ import {
   fetchLfmTopArtists,
   fetchLfmTopTracks,
   fetchLfmRecentTracks,
-  LastfmUserProfile,
 } from '../../services/lastfmService';
-import { getFavoriteArtists, FavoriteArtist } from '../../services/favoriteArtists';
+import { getFavoriteArtists } from '../../services/favoriteArtists';
 import { resolveTrackCover, normalizeLastFmImageUrl } from '../../services/catalogService';
 import { EmptyState } from '../common/EmptyState';
 import { Art } from '../common/Art';
@@ -16,15 +17,11 @@ import { UserAvatar } from '../common/UserAvatar';
 import { StatCard } from '../common/StatCard';
 import { ArtistCard } from '../ArtistCard';
 import { Track } from '../../types';
-import { createLogger } from '../../utils/logger';
-import { TauriBackendService } from '../../utils/tauriBackend';
 import { Button } from '@pikoloo/darwin-ui';
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs';
 import { SFSymbol, SFSymbolName } from '../icons/SFSymbol';
 import { albumTargetFromTrack } from '../../utils/trackArtists';
-import { isRealArtistId } from '../../utils/identity';
-
-const log = createLogger('ProfilePage');
+import { isRealArtistId, playbackTrackKey } from '../../utils/identity';
 
 function isUsableCover(url?: string): boolean {
   if (!url || typeof url !== 'string') return false;
@@ -71,67 +68,32 @@ export const ProfilePage: React.FC = () => {
     language,
   } = usePlayerStatic();
 
-  // Dynamic Last.fm / Local State
-  const [lfmProfile, setLfmProfile] = useState<LastfmUserProfile | null>(null);
-  const [lfmTopArtists, setLfmTopArtists] = useState<
-    Array<{ id: string; name: string; playcount: number; imageUrl?: string }>
-  >([]);
-  const [lfmTopTracks, setLfmTopTracks] = useState<Track[]>([]);
-  const [lfmRecentTracks, setLfmRecentTracks] = useState<Track[]>([]);
-  const [localTopArtists, setLocalTopArtists] = useState<FavoriteArtist[]>([]);
-
   const [activeTab, setActiveTab] = useState<ActiveTab>('playlists');
   const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('1month');
-  const [isLoading, setIsLoading] = useState(true);
-
   const isLastfm = Boolean(user.lastfmConnected && user.lastfmUsername?.trim());
   const username = user.lastfmUsername?.trim() || user.username || 'user';
-
-  // Fetch authentic real profile data
-  useEffect(() => {
-    let isMounted = true;
-    setIsLoading(true);
-
-    if (isLastfm && username) {
-      Promise.allSettled([
-        fetchLfmUserInfo(username),
-        fetchLfmTopArtists(username, selectedPeriod, 30),
-        fetchLfmTopTracks(username, selectedPeriod, 25),
-        fetchLfmRecentTracks(username, 30),
-      ])
-        .then(([infoRes, artistsRes, tracksRes, recentRes]) => {
-          if (!isMounted) return;
-
-          if (infoRes.status === 'fulfilled') {
-            setLfmProfile(infoRes.value);
-          }
-          if (artistsRes.status === 'fulfilled') {
-            setLfmTopArtists(artistsRes.value);
-          }
-          if (tracksRes.status === 'fulfilled') {
-            setLfmTopTracks(tracksRes.value);
-          }
-          if (recentRes.status === 'fulfilled') {
-            setLfmRecentTracks(recentRes.value);
-          }
-          setIsLoading(false);
-        })
-        .catch(() => {
-          if (isMounted) setIsLoading(false);
-        });
-    } else {
-      // Local profile stats
-      getFavoriteArtists({ recentlyPlayed, count: 30 }).then((artists: FavoriteArtist[]) => {
-        if (!isMounted) return;
-        setLocalTopArtists(artists);
-        setIsLoading(false);
-      });
-    }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isLastfm, username, selectedPeriod, recentlyPlayed, playlists]);
+  const lastFmKey = accountQueryKey(user.id, 'lastfm', 'profile', username);
+  const { data: lfmProfile, isLoading: loadingProfile } = useQuery({
+    queryKey: lastFmKey, queryFn: () => fetchLfmUserInfo(username), enabled: isLastfm,
+  });
+  const { data: lfmTopArtists = [], isLoading: loadingArtists } = useQuery({
+    queryKey: [...lastFmKey, 'artists', selectedPeriod],
+    queryFn: () => fetchLfmTopArtists(username, selectedPeriod, 30), enabled: isLastfm,
+  });
+  const { data: lfmTopTracks = [], isLoading: loadingTracks } = useQuery({
+    queryKey: [...lastFmKey, 'tracks', selectedPeriod],
+    queryFn: () => fetchLfmTopTracks(username, selectedPeriod, 25), enabled: isLastfm,
+  });
+  const { data: lfmRecentTracks = [], isLoading: loadingRecent } = useQuery({
+    queryKey: [...lastFmKey, 'recent'], queryFn: () => fetchLfmRecentTracks(username, 30), enabled: isLastfm,
+    staleTime: 30_000,
+  });
+  const { data: localTopArtists = [], isLoading: loadingLocal } = useQuery({
+    queryKey: accountQueryKey(user.id, 'favorite-artists', 'profile', recentlyPlayed.length,
+      recentlyPlayed[0] && playbackTrackKey(recentlyPlayed[0])),
+    queryFn: () => getFavoriteArtists({ recentlyPlayed, count: 30 }), enabled: !isLastfm,
+  });
+  const isLoading = loadingProfile || loadingArtists || loadingTracks || loadingRecent || loadingLocal;
 
   const getInitials = () => {
     const target = user.displayName || user.username || 'User';

@@ -1,15 +1,13 @@
 import { Art } from './common/Art';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Track, SoundCloudComment } from '../types';
-import { TauriBackendService } from '../utils/tauriBackend';
+import { isTauriEnvironment, TauriBackendService } from '../utils/tauriBackend';
 import { SoundCloudService } from '../services/soundcloudService';
 import { SoundCloudWaveformSeekbar } from './SoundCloudWaveformSeekbar';
 import { SFSymbol } from './icons/SFSymbol';
-import { createLogger } from '../utils/logger';
 import { dialogBackdropTransition, dialogPanel } from '../lib/animation-config';
-
-const log = createLogger('SoundCloudTrackDetails');
 
 /** Raw SoundCloud API shapes (provider JSON, fields optional by endpoint). */
 interface SCRawTrack {
@@ -58,86 +56,29 @@ export const SoundCloudTrackDetailsModal: React.FC<SoundCloudTrackDetailsModalPr
   onPlayTrack,
   onOpenUserProfile,
 }) => {
-  const [details, setDetails] = useState<SCTrackDetails | null>(null);
-  const [comments, setComments] = useState<SoundCloudComment[]>([]);
-  const [relatedTracks, setRelatedTracks] = useState<Track[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'description' | 'comments' | 'related'>('description');
   const [isDescExpanded, setIsDescExpanded] = useState(false);
-  const fetchedIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen || !track) return;
-
-    const trackId = track.id || track.t;
-
-    // Don't refetch if we already loaded this exact track
-    if (fetchedIdRef.current === trackId && details) return;
-
-    let isMounted = true;
-    setIsLoading(true);
-    fetchedIdRef.current = trackId;
-
-    // Single unified call — get_track_details now fetches track JSON, comments,
-    // waveform, and related tracks ALL concurrently on the Rust side.
-    // Falls back to the public SoundCloud API when running outside Tauri (browser).
-    const loadDetails = async () => {
-      let res: SCTrackDetails | null = null;
-
-      if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
-        res = await TauriBackendService.getSoundCloudTrackDetails(trackId);
-      }
-      if (!res) {
-        res = await SoundCloudService.getTrackDetailsWeb(trackId);
-      }
-
-      if (!isMounted) return;
-
-      if (res) {
-        setDetails(res);
-
-        // Extract comments from the bundled response
-        const commentsData = res.comments;
-        const rawList: SoundCloudComment[] = Array.isArray(commentsData)
-          ? commentsData
-          : (commentsData?.collection ?? []);
-        setComments(rawList);
-
-        // Extract related tracks from the bundled response
-        const relatedData = res.related;
-        if (relatedData?.collection && Array.isArray(relatedData.collection)) {
-          const mapped: Track[] = (relatedData.collection || [])
-            .filter((rt) => rt && rt.id && rt.title)
-            .map((rt) => ({
-              id: `sc_${rt.id}`,
-              t: rt.title || 'Untitled',
-              a: rt.user?.username || 'SoundCloud Artist',
-              d: rt.duration ? `${Math.floor(rt.duration / 60000)}:${String(Math.floor((rt.duration % 60000) / 1000)).padStart(2, '0')}` : undefined,
-              // SoundCloud tracks have no album. `rt.genre` used to land here and
-              // then drove album-page lookups by genre name.
-              album: undefined,
-              durationSec: rt.duration ? Math.floor(rt.duration / 1000) : undefined,
-              coverUrl: rt.artwork_url?.replace('-large.', '-t500x500.') || rt.user?.avatar_url,
-              audioUrl: undefined,
-            }));
-          setRelatedTracks(mapped);
-        } else {
-          setRelatedTracks([]);
-        }
-      }
-
-      setIsLoading(false);
-    };
-
-    loadDetails().catch((err) => {
-      log.warn('Failed to load SoundCloud track details', err);
-      if (isMounted) setIsLoading(false);
-    });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isOpen, track]);
+  const trackId = track.id || track.t;
+  const { data: details, isLoading } = useQuery({
+    queryKey: ['soundcloud', 'track-details', trackId],
+    queryFn: async (): Promise<SCTrackDetails | null> => {
+      const details = isTauriEnvironment() ? await TauriBackendService.getSoundCloudTrackDetails(trackId) : null;
+      return details ?? await SoundCloudService.getTrackDetailsWeb(trackId) ?? null;
+    },
+    enabled: isOpen && !!trackId,
+  });
+  const commentsData = details?.comments;
+  const comments = Array.isArray(commentsData) ? commentsData : commentsData?.collection ?? [];
+  const relatedTracks: Track[] = (details?.related?.collection ?? [])
+    .filter((rt) => rt?.id && rt.title)
+    .map((rt) => ({
+      id: `sc_${rt.id}`,
+      t: rt.title || 'Untitled',
+      a: rt.user?.username || 'SoundCloud Artist',
+      d: rt.duration ? `${Math.floor(rt.duration / 60_000)}:${String(Math.floor((rt.duration % 60_000) / 1000)).padStart(2, '0')}` : undefined,
+      durationSec: rt.duration ? Math.floor(rt.duration / 1000) : undefined,
+      coverUrl: rt.artwork_url?.replace('-large.', '-t500x500.') || rt.user?.avatar_url,
+    }));
 
   if (!isOpen) return null;
 

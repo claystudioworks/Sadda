@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { TimeoutError, withTimeout } from '../../../utils/asyncTimeout';
 import { Badge, Button } from '@pikoloo/darwin-ui';
 import { FrameModal as Modal } from '../../ui/FrameModal';
 import { useUser } from '../../../context/UserContext';
@@ -15,6 +17,9 @@ import { HifiSettings } from './HifiSettings';
 import { SourceAccountSettings, SubsonicSettings } from './SourceAccountSettings';
 
 const log = createLogger('SourcesTab');
+const configuredProvidersKey = ['settings', 'configured-providers'] as const;
+const ytdlpStatusKey = ['settings', 'ytdlp-status'] as const;
+const youtubeBrowserKey = ['settings', 'youtube-cookie-browser'] as const;
 
 const inputClass =
   'flex-1 min-w-0 rounded-xl bg-black/20 border border-black/5 dark:border-white/10 px-3 py-1.5 text-xs outline-none focus:border-link';
@@ -151,27 +156,34 @@ const OUT_OF_THE_BOX: Array<{ name: string; icon: SFSymbolName; en: string; ar: 
 ];
 
 const CredentialField: React.FC<{ field: FieldSpec; isAr: boolean }> = ({ field, isAr }) => {
-  const [stored, setStored] = useState<string>('');
+  const client = useQueryClient();
+  const queryKey = ['settings', 'provider-field', field.key];
+  const { data: stored } = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const value = (await TauriBackendService.getAppSetting(field.key))?.trim() || '';
+      // Project secrets to presence before Query sees the result.
+      return { hasValue: !!value, label: field.secret ? '' : value };
+    },
+    staleTime: 0,
+    gcTime: 0,
+  });
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const updateStored = (value: string) => {
+    client.setQueryData(queryKey, { hasValue: !!value, label: field.secret ? '' : value });
+    void client.invalidateQueries({ queryKey: configuredProvidersKey });
+  };
 
-  useEffect(() => {
-    let alive = true;
-    TauriBackendService.getAppSetting(field.key)
-      .then((v) => { if (alive) setStored((v || '').trim()); })
-      .catch(() => { /* unreadable: treat as unset */ });
-    return () => { alive = false; };
-  }, [field.key]);
-
-  const save = useCallback(async () => {
+  const save = async () => {
     const value = draft.trim();
     if (!value) return;
     setBusy(true);
     setMsg('');
     try {
       await TauriBackendService.saveAppSetting(field.key, value);
-      setStored(value);
+      updateStored(value);
       setDraft('');
       field.onChange?.(value);
       setMsg(isAr ? 'تم الحفظ' : 'Saved');
@@ -181,14 +193,14 @@ const CredentialField: React.FC<{ field: FieldSpec; isAr: boolean }> = ({ field,
     } finally {
       setBusy(false);
     }
-  }, [draft, field, isAr]);
+  };
 
-  const clear = useCallback(async () => {
+  const clear = async () => {
     setBusy(true);
     setMsg('');
     try {
       await TauriBackendService.deleteAppSetting(field.key);
-      setStored('');
+      updateStored('');
       field.onChange?.('');
     } catch (e) {
       log.warn('Clearing credential failed', { key: field.key, e });
@@ -196,9 +208,9 @@ const CredentialField: React.FC<{ field: FieldSpec; isAr: boolean }> = ({ field,
     } finally {
       setBusy(false);
     }
-  }, [field, isAr]);
+  };
 
-  const hasValue = stored.length > 0;
+  const hasValue = !!stored?.hasValue;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
@@ -210,7 +222,7 @@ const CredentialField: React.FC<{ field: FieldSpec; isAr: boolean }> = ({ field,
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
-          placeholder={hasValue ? (field.secret ? '•••••••• (saved)' : stored) : (field.placeholder || field.label)}
+          placeholder={hasValue ? (field.secret ? '•••••••• (saved)' : stored.label) : (field.placeholder || field.label)}
           type={field.secret ? 'password' : 'text'}
           spellCheck={false}
           autoComplete="off"
@@ -259,51 +271,39 @@ function ytdlpUnavailableText(s: YtdlpStatus, isAr: boolean): string {
 }
 
 const YtdlpStatusRow: React.FC<{ isAr: boolean }> = ({ isAr }) => {
-  const [status, setStatus] = useState<YtdlpStatus | null>(null);
-  const [busy, setBusy] = useState(false);
+  const client = useQueryClient();
   const [msg, setMsg] = useState('');
-
-  const refreshStatus = useCallback(async (isAlive: () => boolean = () => true) => {
-    try {
+  const { data, error, refetch } = useQuery({
+    queryKey: ytdlpStatusKey,
+    queryFn: async () => {
       const { invoke } = await import('@tauri-apps/api/core');
-      const timeout = new Promise<YtdlpStatus>((resolve) =>
-        setTimeout(() => resolve({ available: false, version: null, error: 'unreachable' }), YTDLP_STATUS_BUDGET_MS)
-      );
-      const s = await Promise.race([invoke<YtdlpStatus>('ytdlp_status'), timeout]);
-      if (isAlive()) setStatus(s);
-    } catch (e) {
-      log.warn('ytdlp_status failed', e);
-      if (isAlive()) setStatus({ available: false, version: null });
-    }
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    void refreshStatus(() => alive);
-    return () => { alive = false; };
-  }, [refreshStatus]);
-
-  const update = async () => {
-    setBusy(true);
-    setMsg('');
-    try {
+      return withTimeout(invoke<YtdlpStatus>('ytdlp_status'), YTDLP_STATUS_BUDGET_MS, 'yt-dlp status');
+    },
+    staleTime: 0,
+  });
+  const status: YtdlpStatus | null = data ?? (error ? {
+    available: false, version: null, error: error instanceof TimeoutError ? 'unreachable' : null,
+  } : null);
+  const { mutate: update, isPending: busy } = useMutation({
+    mutationFn: async () => {
+      await client.cancelQueries({ queryKey: ytdlpStatusKey });
       const { invoke } = await import('@tauri-apps/api/core');
-      const version = await invoke<string | null>('ytdlp_update');
-      setStatus({ available: true, version });
+      return invoke<string | null>('ytdlp_update');
+    },
+    onMutate: () => { setMsg(''); },
+    onSuccess: version => {
+      client.setQueryData<YtdlpStatus>(ytdlpStatusKey, { available: true, version });
       setMsg(isAr ? 'تم التحديث' : 'Up to date');
-    } catch (e) {
-      // Rust sends { code, detail }: show the sentence for the code, never the raw detail.
+    },
+    onError: async e => {
       log.warn('ytdlp_update failed', e);
       if (hasBackendCode(e, 'unsupported', 'network')) {
-        // GitHub refused or never answered: the status line says why.
-        await refreshStatus();
+        await refetch();
       } else {
         setMsg(backendErrorMessage(e, isAr ? 'ar' : 'en'));
       }
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
 
   const failed = status !== null && !status.available;
   return (
@@ -324,13 +324,19 @@ const YtdlpStatusRow: React.FC<{ isAr: boolean }> = ({ isAr }) => {
 };
 
 const RememberedYoutubeBrowser: React.FC<{ isAr: boolean }> = ({ isAr }) => {
-  const [browser, setBrowser] = useState<string | null>(null);
-  useEffect(() => { void getAppSetting('youtube_cookie_browser').then(setBrowser); }, []);
+  const client = useQueryClient();
+  const { data: browser } = useQuery({
+    queryKey: youtubeBrowserKey, queryFn: () => getAppSetting('youtube_cookie_browser'), staleTime: 0,
+  });
+  const forget = useMutation({
+    mutationFn: () => deleteAppSetting('youtube_cookie_browser'),
+    onSuccess: () => client.invalidateQueries({ queryKey: youtubeBrowserKey }),
+  });
   if (!browser) return null;
   return (
     <div className="flex items-center justify-between gap-3 ps-7">
       <span className="text-xs text-ink-muted">{isAr ? `المتصفح المحفوظ: ${browser}` : `YouTube cookie browser: ${browser}`}</span>
-      <Button variant="ghost" size="sm" onClick={() => { void deleteAppSetting('youtube_cookie_browser').then(() => setBrowser(null)); }}>
+      <Button variant="ghost" size="sm" disabled={forget.isPending} onClick={() => forget.mutate()}>
         {isAr ? 'نسيان' : 'Forget'}
       </Button>
     </div>
@@ -395,28 +401,20 @@ export const SourcesTab: React.FC = () => {
 };
 
 /** Which providers have at least one saved key (drives the tile's "Connected" dot). */
-function useConfiguredProviders(refreshKey: number, desktop: boolean): Record<string, boolean> {
-  const [configured, setConfigured] = useState<Record<string, boolean>>({});
-  useEffect(() => {
-    if (!desktop) return;
-    let alive = true;
-    Promise.all(
-      PROVIDERS.map(async (p) => {
-        const values = await Promise.all(
-          p.fields.map((f) => TauriBackendService.getAppSetting(f.key).catch(() => null))
-        );
-        if (p.id === 'apple' || p.id === 'subsonic') {
-          const enabled = await TauriBackendService.getAppSetting(`${p.id}_enabled`).catch(() => null);
-          return [p.id, enabled === 'true'] as const;
-        }
-        return [p.id, values.some((value) => Boolean(value?.trim()))] as const;
-      })
-    ).then((pairs) => {
-      if (alive) setConfigured(Object.fromEntries(pairs));
-    });
-    return () => { alive = false; };
-  }, [refreshKey, desktop]);
-  return configured;
+function useConfiguredProviders(desktop: boolean): Record<string, boolean> {
+  const { data } = useQuery({
+    queryKey: configuredProvidersKey,
+    enabled: desktop,
+    staleTime: 0,
+    queryFn: async () => Object.fromEntries(await Promise.all(PROVIDERS.map(async p => {
+      if (p.id === 'apple' || p.id === 'subsonic' || p.id === 'hifi') {
+        return [p.id, await TauriBackendService.getAppSetting(`${p.id}_enabled`) === 'true'] as const;
+      }
+      const values = await Promise.all(p.fields.map(f => TauriBackendService.getAppSetting(f.key)));
+      return [p.id, values.some(value => !!value?.trim())] as const;
+    }))),
+  });
+  return data ?? {};
 }
 
 /**
@@ -426,9 +424,14 @@ function useConfiguredProviders(refreshKey: number, desktop: boolean): Record<st
 const ConnectionsCard: React.FC<{ isAr: boolean; desktop: boolean }> = ({ isAr, desktop }) => {
   const { user } = useUser();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [appleCheck, setAppleCheck] = useState('');
-  const configured = useConfiguredProviders(refreshKey, desktop);
+  const client = useQueryClient();
+  const appleCheck = useMutation({ mutationFn: () => AppleMusicCatalog.verifyTokenValidity() });
+  const appleMessage = appleCheck.isPending ? (isAr ? 'جارٍ التحقق...' : 'Checking...')
+    : appleCheck.isError ? (isAr ? 'تعذر الاتصال بالكتالوج' : 'Could not connect to the catalog')
+    : appleCheck.isSuccess ? (appleCheck.data
+      ? (isAr ? 'اتصال الكتالوج يعمل' : 'Catalog connection works')
+      : (isAr ? 'رفضت Apple Music رمز الكتالوج' : 'Apple Music rejected the catalog token')) : '';
+  const configured = useConfiguredProviders(desktop);
   const open = PROVIDERS.find((p) => p.id === openId) || null;
 
   const accounts: Record<string, boolean | undefined> = {
@@ -437,11 +440,11 @@ const ConnectionsCard: React.FC<{ isAr: boolean; desktop: boolean }> = ({ isAr, 
     soundcloud: Boolean(user.soundcloudConnected),
   };
   const providers = desktop ? PROVIDERS : PROVIDERS.filter((p) => accounts[p.id] !== undefined);
-  const refresh = () => setRefreshKey((k) => k + 1);
+  const refresh = () => { void client.invalidateQueries({ queryKey: configuredProvidersKey }); };
 
   const close = () => {
     setOpenId(null);
-    setAppleCheck('');
+    appleCheck.reset();
     refresh();
   };
 
@@ -500,17 +503,10 @@ const ConnectionsCard: React.FC<{ isAr: boolean; desktop: boolean }> = ({ isAr, 
             ))}
             {open.id === 'apple' && (
               <div className="space-y-1">
-                <Button variant="secondary" size="sm" onClick={() => {
-                  setAppleCheck(isAr ? 'جارٍ التحقق...' : 'Checking...');
-                  void AppleMusicCatalog.verifyTokenValidity()
-                    .then(valid => setAppleCheck(valid
-                      ? (isAr ? 'اتصال الكتالوج يعمل' : 'Catalog connection works')
-                      : (isAr ? 'رفضت Apple Music رمز الكتالوج' : 'Apple Music rejected the catalog token')))
-                    .catch(() => setAppleCheck(isAr ? 'تعذر الاتصال بالكتالوج' : 'Could not connect to the catalog'));
-                }}>
+                <Button variant="secondary" size="sm" disabled={appleCheck.isPending} onClick={() => appleCheck.mutate()}>
                   {isAr ? 'اختبار الاتصال' : 'Test catalog connection'}
                 </Button>
-                {appleCheck && <p className="text-xs text-ink-muted" role="status">{appleCheck}</p>}
+                {appleMessage && <p className="text-xs text-ink-muted" role="status">{appleMessage}</p>}
               </div>
             )}
             {desktop && open.helpUrl && (

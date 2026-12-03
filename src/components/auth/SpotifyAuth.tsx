@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { accountQueryKey, fetchTransientQuery } from '../../services/queryClient';
 import { useUser } from '../../context/UserContext';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { createLogger } from '../../utils/logger';
@@ -24,12 +26,31 @@ export const SpotifyAuth: React.FC = () => {
   const [tokenOrCookie, setTokenOrCookie] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [appClientId, setAppClientId] = useState('');
+  const [clientIdDraft, setAppClientId] = useState<string>();
   const [appClientSecret, setAppClientSecret] = useState('');
-  const [tokenStatus, setTokenStatus] = useState<{ ok: boolean; kind: string; error?: string } | null>(null);
+  const authScope = accountQueryKey(user.id, 'spotify-auth');
+  const { data: savedClientId } = useQuery({
+    queryKey: [...authScope, 'client-id'], queryFn: () => TauriBackendService.getAppSetting('spotify_client_id'),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const appClientId = clientIdDraft ?? savedClientId ?? '';
+  const { data: tokenStatus, refetch: refreshTokenStatus } = useQuery({
+    queryKey: [...authScope, 'token-status'],
+    queryFn: async () => {
+      const status = await TauriBackendService.getSpotifyAccessToken();
+      return status ? { ok: status.ok, kind: status.kind } : null;
+    },
+    staleTime: 0,
+    gcTime: 0,
+  });
   const [credsSaved, setCredsSaved] = useState(false);
   const [successInfo, setSuccessInfo] = useState<{ profileName: string; likesCount: number; playlistsCount: number; albumsCount: number; mode?: 'premium' | 'library'; playbackError?: string | null } | null>(null);
-  const [sonoraStatus, setSonoraStatus] = useState<{ connected: boolean; mode: string; username?: string } | null>(null);
+  const { data: sonoraStatus, refetch: refreshSessionStatus } = useQuery({
+    queryKey: [...authScope, 'session-status'], queryFn: () => TauriBackendService.spotifySonoraStatus(),
+    staleTime: 0,
+    gcTime: 0,
+  });
   const [authUrl, setAuthUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,21 +59,14 @@ export const SpotifyAuth: React.FC = () => {
         if (tok) setTokenOrCookie(tok);
       })
       .catch((err) => log.debug('Reading saved Spotify token failed', err));
-    TauriBackendService.getAppSetting('spotify_client_id')
-      .then((v) => { if (v) setAppClientId(v); })
-      .catch((err) => log.debug('Reading saved Spotify client id failed', err));
-    TauriBackendService.getSpotifyAccessToken()
-      .then((s) => { if (s) setTokenStatus(s); })
-      .catch((err) => log.debug('Reading Spotify access token status failed', err));
-    TauriBackendService.spotifySonoraStatus()
-      .then((s) => { if (s) setSonoraStatus(s); })
-      .catch((err) => log.debug('Reading Spotify session status failed', err));
-    TauriBackendService.spotifySonoraRestore()
-      .then((ok) => {
-        if (ok) TauriBackendService.spotifySonoraStatus().then((s) => { if (s) setSonoraStatus(s); }).catch((err) => log.debug('Reading Spotify session status after restore failed', err));
-      })
-      .catch((err) => log.debug('Restoring Spotify session failed', err));
   }, []);
+  useEffect(() => {
+    let live = true;
+    void TauriBackendService.spotifySonoraRestore().then(ok => {
+      if (ok && live) void refreshSessionStatus();
+    }).catch(err => log.debug('Restoring Spotify session failed', err));
+    return () => { live = false; };
+  }, [refreshSessionStatus]);
 
   const handleAuthenticate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -80,13 +94,13 @@ export const SpotifyAuth: React.FC = () => {
           try {
             if (rawUrl.includes('track/') || rawUrl.includes('spotify:track:')) {
               const trackId = rawUrl.split(/\/track\//i)[1]?.split('?')[0]?.split('/')[0] || rawUrl.replace('spotify:track:', '');
-              const singleTrack = await TauriBackendService.resolveSpotifyWebTrack(trackId);
+              const singleTrack = await fetchTransientQuery(authScope, () => TauriBackendService.resolveSpotifyWebTrack(trackId));
               if (singleTrack) {
                 bulkAddLikedTracks([singleTrack]);
                 importedTracksCount++;
               }
             } else {
-              const details = await TauriBackendService.fetchSpotifyPlaylistDetails(rawUrl);
+              const details = await fetchTransientQuery(authScope, () => TauriBackendService.fetchSpotifyPlaylistDetails(rawUrl));
               if (details && details.tracks.length > 0) {
                 allToCreate.push({
                   title: details.title || (rawUrl.includes('album') ? 'Spotify Album' : 'Spotify Playlist'),
@@ -136,7 +150,7 @@ export const SpotifyAuth: React.FC = () => {
       }
 
       log.info('Fetching Spotify library with credentials...');
-      const libraryData = await TauriBackendService.fetchSpotifyUserLibrary(cleanInput);
+      const libraryData = await fetchTransientQuery(authScope, () => TauriBackendService.fetchSpotifyUserLibrary(cleanInput));
 
       if (!libraryData) {
         throw new Error('Could not connect to Spotify. Please check your internet connection.');
@@ -246,8 +260,7 @@ export const SpotifyAuth: React.FC = () => {
       if (!libraryData) {
         return await handleAuthenticate();
       }
-      const status = await TauriBackendService.spotifySonoraStatus().catch(() => null);
-      if (status) setSonoraStatus(status);
+      await refreshSessionStatus();
 
       const profileName = libraryData.profile?.displayName || libraryData.profile?.id || 'Spotify User';
       const likesCount = libraryData.likes?.length || 0;
@@ -393,10 +406,9 @@ export const SpotifyAuth: React.FC = () => {
                     if (appClientSecret.trim()) {
                       await TauriBackendService.saveAppSetting('spotify_client_secret', appClientSecret.trim());
                     }
-                    const s = appClientSecret.trim() ? await TauriBackendService.getSpotifyAccessToken().catch(() => null) : null;
-                    if (s) setTokenStatus(s);
+                    const status = appClientSecret.trim() ? await refreshTokenStatus() : null;
                     setCredsSaved(true);
-                    if (s && !s.ok) setErrorMessage(s.error || 'Token request failed.');
+                    if (status?.isError || status?.data?.ok === false) setErrorMessage('Token request failed.');
                   }}
                   className="w-full font-medium cursor-pointer"
                 >

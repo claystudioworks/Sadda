@@ -82,7 +82,7 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
     allAlbums: allAlbumsCatalog,
     lastfmUsername: user.lastfmUsername,
     lastfmConnected: user.lastfmConnected,
-  });
+  }, user.id);
 
   // The home page is kept alive and hidden with `display: none`, so neither mount/unmount nor
   // page visibility tells the feed whether it is on screen. A ResizeObserver on the section

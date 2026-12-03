@@ -10,7 +10,8 @@ import { isLegitArtist, isArtistStrictMatch, isLegitArtistAlbum } from '../../ut
 import { normalizeArabicText } from '../../utils/artistResolver';
 import { getArtistKey, getAlbumKey } from '../../utils/identity';
 import { searchCircuitBreaker } from '../../utils/circuitBreaker';
-import { dataCache, CACHE_TTL } from '../../utils/dataCache';
+import { CACHE_TTL } from '../../utils/dataCache';
+import { persistedQueryOptions, queryClient } from '../queryClient';
 import { lfmFetchRaw } from '../lastfmClient';
 
 const log = createLogger('Catalog');
@@ -21,11 +22,15 @@ import { CatalogChartData } from '../catalogService';
 /**
  * Fetch Global Top Charts (Artists, Albums, Tracks, Tags)
  */
-export async function getCatalogTopCharts(country?: string): Promise<CatalogChartData> {
+export function getCatalogTopCharts(country?: string): Promise<CatalogChartData> {
+  return queryClient.fetchQuery(catalogChartsQuery(country));
+}
+
+export function catalogChartsQuery(country?: string) {
   const cCode = (country && country.trim().toUpperCase()) || 'ZZ';
   // v3: "ZZ" now means true Global ("" to YouTube); v2_ZZ keys hold wrong-region data.
-  return dataCache.fetchWithCache<CatalogChartData>(
-    `catalog_top_charts_v3_${cCode}`,
+  return persistedQueryOptions<CatalogChartData>(
+    ['catalog', 'charts', cCode], `catalog_top_charts_v3_${cCode}`,
     async () => {
       // 1. If in Tauri desktop environment, fetch official trending charts via native Rust
       if (isTauriEnvironment()) {
@@ -128,6 +133,6 @@ export async function getCatalogTopCharts(country?: string): Promise<CatalogChar
 
       return { topArtists, topTracks, topAlbums, topTags };
     },
-    { ttlMs: CACHE_TTL.CHARTS }
+    { staleTime: CACHE_TTL.CHARTS }
   );
 }

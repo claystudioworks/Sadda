@@ -12,6 +12,7 @@ const PLAYLISTS_KV_KEY = 'playlists-full';
 
 import { useNavigation } from '../NavigationContext';
 import { createLogger } from '../../utils/logger';
+import { accountQueryKey, queryClient } from '../../services/queryClient';
 
 const log = createLogger('Library');
 
@@ -217,33 +218,27 @@ export function usePlaylistStore({ activeUserId, activeUserIdKey }: { activeUser
 
     (async () => {
       try {
-        // Perf F12: kv_store first, legacy app_settings mirror as fallback.
-        const sqlitePlaylists =
-          (await TauriBackendService.kvGet(userId, PLAYLISTS_KV_KEY)) ??
-          (await TauriBackendService.getAppSetting(storageKey));
+        const { list, legacy } = await queryClient.fetchQuery({
+          queryKey: accountQueryKey(userId, 'library', 'playlist-hydration'),
+          staleTime: 0,
+          gcTime: 0,
+          queryFn: async () => {
+            const saved = await TauriBackendService.kvGet(userId, PLAYLISTS_KV_KEY) ?? await TauriBackendService.getAppSetting(storageKey);
+            if (saved) return { list: sanitizePlaylists(JSON.parse(saved)), legacy: false };
+            try {
+              const raw = localStorage.getItem(LEGACY_PLAYLISTS_KEY) || await TauriBackendService.getAppSetting(LEGACY_PLAYLISTS_KEY);
+              const list = raw ? sanitizePlaylists(JSON.parse(raw)) : [];
+              return { list: list.length ? list : null, legacy: true };
+            } catch { return { list: null, legacy: true }; }
+          },
+        });
         if (!isMounted) return;
-        if (sqlitePlaylists) {
-          const filtered = sanitizePlaylists(JSON.parse(sqlitePlaylists));
-          setPlaylists(filtered);
-          setActivePlaylistId((prev: string | null) =>
-            prev && filtered.some((p) => p.id === prev) ? prev : null
-          );
-          savePlaylistsToStorage(filtered, userId);
-        } else {
-          let migrated: Playlist[] | null = null;
-          try {
-            const legacyRaw =
-              localStorage.getItem(LEGACY_PLAYLISTS_KEY) ||
-              (await TauriBackendService.getAppSetting(LEGACY_PLAYLISTS_KEY));
-            if (legacyRaw) {
-              const legacyFiltered = sanitizePlaylists(JSON.parse(legacyRaw));
-              if (legacyFiltered.length > 0) migrated = legacyFiltered;
-            }
-          } catch { /* ignore migration failures */ }
-          if (migrated && isMounted) {
-            setPlaylists(migrated);
-            savePlaylistsToStorage(migrated, userId);
-          }
+        if (list) {
+          setPlaylists(list);
+          setActivePlaylistId((prev: string | null) => prev && list.some((p) => p.id === prev) ? prev : null);
+          savePlaylistsToStorage(list, userId);
+        }
+        if (legacy) {
           try { localStorage.removeItem(LEGACY_PLAYLISTS_KEY); } catch { }
           try { localStorage.removeItem(`sadda_setting_${LEGACY_PLAYLISTS_KEY}`); } catch { }
         }

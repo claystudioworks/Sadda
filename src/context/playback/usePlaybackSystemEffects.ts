@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
 import { Track } from '../../types';
 import { isTauriEnvironment } from '../../utils/tauriBackend';
 import { playbackTrackKey } from '../../utils/identity';
+import { queryClient } from '../../services/queryClient';
 import { queueBridge } from '../bridges';
 import { log } from './shared';
 
@@ -133,8 +134,12 @@ export function usePlaybackSystemEffects(deps: PlaybackSystemEffectsDeps): void 
     const probe = async () => {
       if (cancelled || !isTauriEnvironment()) return;
       try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        const st = await invoke<{ online: boolean }>('network_status').catch(() => null);
+        const st = await queryClient.fetchQuery({
+          queryKey: ['device', 'network-status'],
+          queryFn: async () => (await import('@tauri-apps/api/core')).invoke<{ online: boolean }>('network_status'),
+          staleTime: 0,
+          gcTime: 0,
+        });
         if (!cancelled && st?.online) {
           const { TauriBackendService: TBS } = await import('../../utils/tauriBackend');
           TBS.spotifySonoraRestore().catch((err) => log.debug('Restoring Spotify session after reconnect failed', err));

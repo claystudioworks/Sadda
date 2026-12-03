@@ -12,7 +12,7 @@ import React, { useState, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { isPerfEnabled } from './perfProbe';
 import { imageCacheStats } from '../services/image/imageService';
-import { resourceStats } from '../services/resource/resourceLayer';
+import { queryClient } from '../services/queryClient';
 import { entityStats } from '../services/resource/entityStore';
 
 let root: Root | null = null;
@@ -31,10 +31,9 @@ const Panel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   useTick(1000);
   const [report, setReport] = useState<unknown>(null);
   const img = imageCacheStats();
-  const res = resourceStats();
+  const queries = queryClient.getQueryCache().getAll();
   const ent = entityStats();
   const imgTotal = img.hits + img.misses;
-  const resTotal = res.fresh + res.stale + res.miss;
   const row = (k: string, v: string) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
       <span style={{ opacity: 0.7 }}>{k}</span>
@@ -56,9 +55,9 @@ const Panel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       <div style={{ opacity: 0.6, marginBottom: 4 }}>images (single pipeline)</div>
       {row('hit rate', imgTotal ? `${Math.round((100 * img.hits) / imgTotal)}%` : '—')}
       {row('memory / in-flight', `${img.memory} / ${img.inflight}`)}
-      <div style={{ opacity: 0.6, margin: '8px 0 4px' }}>resources</div>
-      {row('fresh/stale/miss', `${res.fresh}/${res.stale}/${res.miss}`)}
-      {row('hit rate', resTotal ? `${Math.round((100 * (res.fresh + res.stale)) / resTotal)}%` : '—')}
+      <div style={{ opacity: 0.6, margin: '8px 0 4px' }}>queries</div>
+      {row('total / active', `${queries.length} / ${queries.filter(query => query.isActive()).length}`)}
+      {row('in-flight', String(queryClient.isFetching()))}
       {row('entities tr/al/ar', `${ent.tracks}/${ent.albums}/${ent.artists}`)}
       <div style={{ opacity: 0.6, margin: '8px 0 4px' }}>probe</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

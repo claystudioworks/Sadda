@@ -575,6 +575,7 @@ export const MainView: React.FC = () => {
         aria-hidden={!isHome}
       >
         <HomeSection
+          key={user.id}
           palette={palette}
           likedTracks={likedTracks}
           topMixCandidatePool={topMixCandidatePool}

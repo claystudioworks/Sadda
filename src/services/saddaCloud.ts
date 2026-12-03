@@ -247,7 +247,8 @@ export interface SharedPlaylistResult {
  * to reading directly from the shared Supabase backend.
  */
 export async function resolveSharedPlaylistFromLink(
-  linkOrId: string
+  linkOrId: string,
+  signal?: AbortSignal,
 ): Promise<SharedPlaylistResult | null> {
   const playlistId = parseSaddaPlaylistLink(linkOrId);
   if (!playlistId) return null;
@@ -256,7 +257,7 @@ export async function resolveSharedPlaylistFromLink(
   if (SADDA_WEB_URL) try {
     const res = await fetch(
       `${SADDA_WEB_URL}/api/playlists/${encodeURIComponent(playlistId)}`,
-      { headers: { Accept: 'application/json' } }
+      { headers: { Accept: 'application/json' }, signal }
     );
     if (res.ok) {
       const data = await res.json();
@@ -284,7 +285,8 @@ export async function resolveSharedPlaylistFromLink(
   }
 
   // 2. Fallback: read straight from Supabase (shared with the website backend)
-  const remote = await fetchRemotePlaylist(playlistId);
+  signal?.throwIfAborted();
+  const remote = await fetchRemotePlaylist(playlistId, signal);
   if (remote) {
     return {
       id: remote.id,
@@ -303,7 +305,8 @@ export async function resolveSharedPlaylistFromLink(
 
 /** Fetch a published playlist from the website backend and map back to app Tracks. */
 export async function fetchRemotePlaylist(
-  remoteId: string
+  remoteId: string,
+  signal?: AbortSignal,
 ): Promise<{
   id: string;
   title: string;
@@ -312,11 +315,10 @@ export async function fetchRemotePlaylist(
   ownerUsername?: string;
   tracks: Track[];
 } | null> {
-  const { data, error } = await supabase
-    .from('playlists')
+  const request = supabase.from('playlists')
     .select('id, title, description, cover_url, owner_username, tracks')
-    .eq('id', remoteId)
-    .single();
+    .eq('id', remoteId);
+  const { data, error } = await (signal ? request.abortSignal(signal) : request).single();
   if (error || !data) {
     log.warn('fetchRemotePlaylist failed', { remoteId, error });
     return null;

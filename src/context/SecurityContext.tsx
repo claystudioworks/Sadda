@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { accountQueryKey } from '../services/queryClient';
 import { verifyAppAccess, AppAccessResult } from '../services/securityService';
-import { startRemoteFlagSync } from '../services/remoteFlags';
+import { applyDisabledSources, remoteFlagsQuery } from '../services/remoteFlags';
 import { useUser } from './UserContext';
 import { createLogger } from '../utils/logger';
 
@@ -17,41 +19,26 @@ const SecurityContext = createContext<SecurityContextType | null>(null);
 
 export const SecurityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useUser();
-  const [accessResult, setAccessResult] = useState<AppAccessResult | null>(null);
-  const [isChecking, setIsChecking] = useState(true);
-
-  const checkAccess = useCallback(async () => {
-    setIsChecking(true);
-    try {
-      const result = await verifyAppAccess(user?.id ? { id: user.id, email: user.email } : null);
-      setAccessResult(result);
-      if (!result.allowed) {
-        log.warn('Access blocked for current session', { result });
-      }
-    } catch (e) {
-      log.warn('Security check failed with exception', e);
-    } finally {
-      setIsChecking(false);
-    }
-  }, [user?.id, user?.email]);
-
-  // Initial check on mount and on user auth change
+  const access = useQuery({
+    queryKey: accountQueryKey(user.id, 'access-check'),
+    queryFn: () => verifyAppAccess({ id: user.id, email: user.email }),
+    staleTime: 0,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: true,
+  });
+  const { refetch } = access;
+  const checkAccess = useCallback(async () => { await refetch(); }, [refetch]);
+  const accessResult = access.data ?? null;
+  const isChecking = access.isFetching;
   useEffect(() => {
-    checkAccess();
-  }, [checkAccess]);
+    if (access.error) log.warn('Security check failed with exception', access.error);
+  }, [access.error]);
 
-  // Per-source remote kill switches (app_config.disabled_sources).
+  const flags = useQuery(remoteFlagsQuery());
   useEffect(() => {
-    startRemoteFlagSync();
-  }, []);
-
-  // Periodic heartbeat re-validation every 5 minutes to detect remote revocations
-  useEffect(() => {
-    const interval = setInterval(() => {
-      checkAccess();
-    }, 5 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [checkAccess]);
+    // On failure Query retains the previous successful value and we keep the disk fallback.
+    if (flags.data) applyDisabledSources(flags.data);
+  }, [flags.data, flags.dataUpdatedAt]);
 
   const isAccessBlocked = accessResult !== null && !accessResult.allowed;
 

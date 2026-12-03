@@ -19,6 +19,8 @@ import { extractRealArtistAndTitle, isLegitArtist, looksLikePlatformId } from '.
 import { getPlayEvents } from './playEventsService';
 import { recommendationTrackId } from '../../utils/identity';
 import { isSoundCloudTrack } from '../../utils/trackSource';
+import { getStoredAuthUserId } from '../../utils/playlistStorage';
+import { accountQueryKey, fetchTransientQuery, queryClient } from '../queryClient';
 
 const log = createLogger('CBF');
 
@@ -67,11 +69,14 @@ export async function nearestTracks(
     try {
       // pgvector RPC would be ideal; we attempt a raw query if the extension exists
       // Fallback gracefully — not every deployment has vectors populated
-      const { data, error } = await supabase.rpc('match_tracks_by_embedding' as unknown as string, {
-        query_embedding: seedEmbedding,
-        match_threshold: -1,
-        match_count: limit,
-      } as unknown as Record<string, unknown>);
+      const { data, error } = await fetchTransientQuery(
+        accountQueryKey(getStoredAuthUserId() ?? 'local', 'recommendations', 'embedding'),
+        async signal => supabase.rpc('match_tracks_by_embedding' as unknown as string, {
+          query_embedding: seedEmbedding,
+          match_threshold: -1,
+          match_count: limit,
+        } as unknown as Record<string, unknown>).abortSignal(signal),
+      );
       if (!error && Array.isArray(data) && data.length > 0) {
         return data.map((row: { id: string; distance: number }) => {
           const t = candidatePool.find(c => recommendationTrackId(c) === row.id);
@@ -108,16 +113,21 @@ export async function nearestArtists(
   if (supabase) {
     try {
       const norm = seedName.trim().toLowerCase();
-      const { data, error } = await supabase
-        .from('artists_meta')
-        .select('related_artist_ids')
-        .eq('id', norm)
-        .maybeSingle();
-      if (!error && data?.related_artist_ids && Array.isArray(data.related_artist_ids) && data.related_artist_ids.length > 0) {
+      const relatedIds = await queryClient.fetchQuery({
+        queryKey: ['catalog', 'related-artist-ids', norm],
+        queryFn: async ({ signal }) => {
+          const { data, error } = await supabase.from('artists_meta')
+            .select('related_artist_ids').eq('id', norm).abortSignal(signal).maybeSingle();
+          if (error) throw error;
+          return data?.related_artist_ids ?? [];
+        },
+      });
+      if (Array.isArray(relatedIds) && relatedIds.length > 0) {
         // Resolve those IDs to names/images from candidatePool or artists_meta
         const related: Array<{ id: string; name: string; imageUrl?: string; distance: number }> = [];
-        for (let i = 0; i < Math.min(limit, data.related_artist_ids.length); i++) {
-          const rid = data.related_artist_ids[i] as string;
+        for (let i = 0; i < Math.min(limit, relatedIds.length); i++) {
+          const rid = relatedIds[i];
+          if (typeof rid !== 'string') continue;
           const found = candidatePool.find(c => c.id === rid || c.name.toLowerCase() === rid.toLowerCase());
           if (found && !excludeNames?.has(found.name.toLowerCase())) {
             related.push({ id: found.id, name: found.name, imageUrl: found.imageUrl, distance: i * 0.03 });

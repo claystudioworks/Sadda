@@ -5,7 +5,6 @@ import { fetchLfmRecentTracks, fetchLfmTopArtists } from './lastfmService';
 import { getPlayHistory } from './favoriteArtists';
 import { isLegitArtist, extractRealArtistAndTitle } from '../utils/artistFilter';
 import { createLogger } from '../utils/logger';
-import { dataCache, CACHE_TTL } from '../utils/dataCache';
 import { MIX_GRADIENTS } from '../utils/mixTones';
 
 const log = createLogger('RecommendationEngine');
@@ -375,31 +374,16 @@ export async function generateRecommendedStations(
   }
 
   const seedArtists = pickSeedArtists(recentlyPlayed, likedTracks, count, weeklyLfmArtists);
-  const cacheKey = `rec_stations_weekly_${seedArtists.map((s) => s.artist.toLowerCase()).join(';')}_${count}`;
-
-  return dataCache.fetchWithCache(
-    cacheKey,
-    async () => {
-      const stations: RecommendedStation[] = [];
-      const userKnownTracks = [...recentlyPlayed, ...likedTracks];
-
-      for (let idx = 0; idx < seedArtists.length; idx++) {
-        const seed = seedArtists[idx];
-
-        // Fetch collaborative & content signals in parallel
-        const [coListened, similarTracks] = await Promise.all([
-          getCoListenedArtists(seed.artist),
-          getContentSimilarTracks(seed.artist, seed.trackId),
-        ]);
-
-        const merged = mergeCandidates(seed.artist, coListened, similarTracks, userKnownTracks);
-        const station = buildStation(seed, merged, idx);
-        stations.push(station);
-      }
-
-      log.info('Generated weekly listening-based stations', { count: stations.length });
-      return stations;
-    },
-    { ttlMs: CACHE_TTL.STATIONS }
-  );
+  const stations: RecommendedStation[] = [];
+  const userKnownTracks = [...recentlyPlayed, ...likedTracks];
+  for (const [index, seed] of seedArtists.entries()) {
+    const [coListened, similarTracks] = await Promise.all([
+      getCoListenedArtists(seed.artist),
+      getContentSimilarTracks(seed.artist, seed.trackId),
+    ]);
+    const merged = mergeCandidates(seed.artist, coListened, similarTracks, userKnownTracks);
+    stations.push(buildStation(seed, merged, index));
+  }
+  log.info('Generated weekly listening-based stations', { count: stations.length });
+  return stations;
 }

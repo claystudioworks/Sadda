@@ -1,48 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { accountQueryKey } from '../../services/queryClient';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { useUser } from '../../context/UserContext';
-import { FavoriteArtist, getFavoriteArtists } from '../../services/favoriteArtists';
+import { getFavoriteArtists } from '../../services/favoriteArtists';
 import { ArtistCard } from '../ArtistCard';
 import { SkeletonGrid } from '../common/Skeleton';
 import { EmptyState } from '../common/EmptyState';
 import { SearchInput } from '../common/SearchInput';
-import { isRealArtistId } from '../../utils/identity';
+import { isRealArtistId, playbackTrackKey } from '../../utils/identity';
 
 export const FavoriteArtistsPage: React.FC = () => {
   const { recentlyPlayed, playlists, inspectArtist, language } = usePlayerStatic();
   const { user } = useUser();
-  const [artists, setArtists] = useState<FavoriteArtist[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-
-  const likedTracks = [
-    ...((playlists.find((p) => p.id === 'liked_songs')?.customTracks) || []),
-  ];
-
-  useEffect(() => {
-    let isMounted = true;
-    async function loadAllFavorites() {
-      setIsLoading(true);
-      try {
-        const topArtists = await getFavoriteArtists({
-          recentlyPlayed,
-          likedTracks,
-          lastfmUsername: user.lastfmConnected ? user.lastfmUsername : null,
-          count: 36,
-        });
-        if (isMounted) {
-          setArtists(topArtists);
-          setIsLoading(false);
-        }
-      } catch {
-        if (isMounted) setIsLoading(false);
-      }
-    }
-    loadAllFavorites();
-    return () => {
-      isMounted = false;
-    };
-  }, [recentlyPlayed.length, likedTracks.length, user.lastfmConnected, user.lastfmUsername]);
+  const likedTracks = playlists.find((p) => p.id === 'liked_songs')?.customTracks ?? [];
+  const lastfmUsername = user.lastfmConnected ? user.lastfmUsername : null;
+  const { data: artists = [], isLoading } = useQuery({
+    queryKey: accountQueryKey(user.id, 'favorite-artists', 'library', lastfmUsername, recentlyPlayed.length, likedTracks.length,
+      recentlyPlayed[0] && playbackTrackKey(recentlyPlayed[0])),
+    queryFn: () => getFavoriteArtists({ recentlyPlayed, likedTracks, lastfmUsername, count: 36 }),
+  });
 
   const filteredArtists = artists.filter((a) => {
     if (!searchQuery.trim()) return true;

@@ -11,6 +11,7 @@
  * - Any failure (offline, older database without the column) keeps the last
  *   known value; it never disables anything by itself.
  */
+import { queryOptions } from '@tanstack/react-query';
 import { createLogger } from '../utils/logger';
 import { isCloudConfigured, supabase } from './supabaseClient';
 
@@ -22,7 +23,6 @@ export type RemoteSourceId = (typeof REMOTE_SOURCE_IDS)[number];
 const REFRESH_MS = 30 * 60 * 1000;
 
 let disabled = new Set<RemoteSourceId>(readCache());
-let timer: ReturnType<typeof setInterval> | null = null;
 
 /** Keep only known source ids (case-insensitive); anything else is ignored. */
 export function parseDisabledSources(raw: unknown): RemoteSourceId[] {
@@ -72,35 +72,23 @@ export function applyDisabledSources(raw: unknown): RemoteSourceId[] {
   return next;
 }
 
-/** Fetch the latest flags; keeps the last known value on any failure. */
-export async function refreshRemoteFlags(): Promise<void> {
-  if (!isCloudConfigured()) return;
-  try {
-    const { data, error } = await supabase
-      .from('app_config')
-      .select('disabled_sources')
-      .eq('id', 'global')
-      .maybeSingle();
-    if (error) {
-      log.debug('Remote flags unavailable; keeping last known', error);
-      return;
-    }
-    applyDisabledSources((data as { disabled_sources?: unknown } | null)?.disabled_sources ?? []);
-  } catch (err) {
-    log.debug('Remote flags fetch failed; keeping last known', err);
-  }
-}
-
-/** Fetch now and every 30 minutes. Safe to call more than once. */
-export function startRemoteFlagSync(): void {
-  if (timer) return;
-  void refreshRemoteFlags();
-  timer = setInterval(() => void refreshRemoteFlags(), REFRESH_MS);
+export function remoteFlagsQuery() {
+  return queryOptions({
+    queryKey: ['config', 'remote-source-flags'],
+    enabled: isCloudConfigured(),
+    staleTime: REFRESH_MS,
+    refetchInterval: REFRESH_MS,
+    refetchIntervalInBackground: true,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.from('app_config')
+        .select('disabled_sources').eq('id', 'global').abortSignal(signal).maybeSingle();
+      if (error) throw error;
+      return parseDisabledSources(data?.disabled_sources ?? []);
+    },
+  });
 }
 
 /** Test-only reset. */
 export function resetRemoteFlagsForTests(): void {
   disabled = new Set();
-  if (timer) clearInterval(timer);
-  timer = null;
 }

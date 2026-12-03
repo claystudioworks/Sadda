@@ -5,6 +5,8 @@
 
 import { Track } from '../types';
 import { TauriBackendService } from '../utils/tauriBackend';
+import { accountQueryKey, queryClient } from '../services/queryClient';
+import { getStoredAuthUserId } from '../utils/playlistStorage';
 
 // Designed covers (bundled with the app)
 import aliceInChains from '../assets/sada-picks/alice-in-chains.jpg';
@@ -209,46 +211,27 @@ export const SADDA_PICKS: SaddaPick[] = [
 /* Playlist building                                                   */
 /* ------------------------------------------------------------------ */
 
-const pickCache = new Map<string, Track[]>();
-const pendingFetches = new Map<string, Promise<Track[]>>();
+/** Fetch the team-curated tracklist, sharing the request across entry points. */
+export function fetchSaddaPickTracks(pick: SaddaPick): Promise<Track[]> {
+  return queryClient.fetchQuery({
+    queryKey: accountQueryKey(getStoredAuthUserId() ?? 'local', 'sadda-picks', pick.id, pick.query),
+    queryFn: () => buildPickTracks(pick),
+    staleTime: ({ state }) => state.data?.length ? 5 * 60_000 : 0,
+  });
+}
 
-/** Fetch (and cache) the Sadda team-curated tracklist for one pick. */
-export async function fetchSaddaPickTracks(pick: SaddaPick): Promise<Track[]> {
-  const cached = pickCache.get(pick.id);
-  if (cached && cached.length > 0) return cached;
-
-  const inFlight = pendingFetches.get(pick.id);
-  if (inFlight) return inFlight;
-
-  const task = (async () => {
-    let tracks: Track[] = [];
-    try {
-      // SoundCloud search returns streamable tracks directly
-      tracks = await TauriBackendService.searchSoundCloudTracks(pick.query);
-      if (!tracks || tracks.length < 5) {
-        tracks = await TauriBackendService.searchTracks(pick.query);
-      }
-    } catch {
-      try {
-        tracks = await TauriBackendService.searchTracks(pick.query);
-      } catch {
-        tracks = [];
-      }
-    }
-    // Keep only entries by the picked artist where possible
-    const q = pick.artist.toLowerCase();
-    const own = tracks.filter((t) => (t.a || '').toLowerCase().includes(q));
-    const finalTracks = (own.length >= 5 ? own : tracks).slice(0, 30);
-    if (finalTracks.length > 0) {
-      pickCache.set(pick.id, finalTracks);
-    }
-    return finalTracks;
-  })();
-
-  pendingFetches.set(pick.id, task);
+async function buildPickTracks(pick: SaddaPick): Promise<Track[]> {
+  let tracks: Track[] = [];
   try {
-    return await task;
-  } finally {
-    pendingFetches.delete(pick.id);
+    // SoundCloud search returns streamable tracks directly.
+    tracks = await TauriBackendService.searchSoundCloudTracks(pick.query);
+    if (!tracks || tracks.length < 5) {
+      tracks = await TauriBackendService.searchTracks(pick.query);
+    }
+  } catch {
+    tracks = await TauriBackendService.searchTracks(pick.query).catch(() => []);
   }
+  const artist = pick.artist.toLowerCase();
+  const own = tracks.filter((track) => track.a?.toLowerCase().includes(artist));
+  return (own.length >= 5 ? own : tracks).slice(0, 30);
 }

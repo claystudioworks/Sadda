@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { TauriBackendService, UpdateInfo, openExternalUrl } from '../utils/tauriBackend';
+import { useQuery } from '@tanstack/react-query';
+import { appUpdateQuery } from '../services/appUpdate';
+import { TauriBackendService, openExternalUrl } from '../utils/tauriBackend';
 import { usePlayerStatic } from '../context/PlayerContext';
 import { Progress, Button } from '@pikoloo/darwin-ui';
 import { FrameModal as Modal } from './ui/FrameModal';
@@ -22,32 +24,20 @@ export const UpdaterModal: React.FC<UpdaterModalProps> = ({
   const { language } = usePlayerStatic();
 
   // Auto updater state
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [isChecking, setIsChecking] = useState(false);
+  const { data: updateInfo, isFetching: isChecking, error: checkError } = useQuery({
+    ...appUpdateQuery,
+    enabled: isOpen,
+  });
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState('');
 
   useEffect(() => {
-    if (isOpen) {
-      handleCheckForUpdates();
-    }
+    if (isOpen) setStatusMessage('');
   }, [isOpen]);
-
-  const handleCheckForUpdates = async () => {
-    setIsChecking(true);
-    setStatusMessage('');
-    try {
-      log.info('Checking for software updates...');
-      const info = await TauriBackendService.checkAppUpdate();
-      setUpdateInfo(info);
-      log.info('Update check finished', info);
-    } catch (err) {
-      log.warn('Failed update check', err);
-    } finally {
-      setIsChecking(false);
-    }
-  };
+  useEffect(() => {
+    if (checkError) log.warn('Failed update check', checkError);
+  }, [checkError]);
 
   const handleApplyUpdate = async () => {
     if (isUpdating) return;

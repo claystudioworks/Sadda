@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useUser } from '../context/UserContext';
 
 import type { Track } from '../types';
-import { getPlayEvents, type StoredPlayEvent } from '../services/recommendation/playEventsService';
+import { playEventsQuery, type StoredPlayEvent } from '../services/recommendation/playEventsService';
+
+const NO_EVENTS: StoredPlayEvent[] = [];
 
 export interface TrackListenStat {
   plays: number;
@@ -31,30 +35,10 @@ export function listenKeyForTrack(track: Track): string {
  * Matching is by normalized `artist ::: title` plus raw `track_id`, so
  * re-imported library copies still accumulate onto the same row.
  */
-export function useTrackListeningStats(depsKey = '') {
-  const [events, setEvents] = useState<StoredPlayEvent[]>([]);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoaded(false);
-    getPlayEvents(365, 2000)
-      .then((rows) => {
-        if (!cancelled) {
-          setEvents(Array.isArray(rows) ? rows : []);
-          setLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setEvents([]);
-          setLoaded(true);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [depsKey]);
+export function useTrackListeningStats() {
+  const { user } = useUser();
+  const { data: events = NO_EVENTS, isPending } = useQuery(playEventsQuery(user.id, 365, 2000));
+  const loaded = !isPending;
 
   const statsByKey = useMemo(() => {
     const map = new Map<string, TrackListenStat>();

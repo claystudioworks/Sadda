@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { accountQueryKey } from '../../services/queryClient';
+import { useUser } from '../../context/UserContext';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { TauriBackendService } from '../../utils/tauriBackend';
 import { Art } from '../common/Art';
 import { SFSymbol } from '../icons/SFSymbol';
 import { SearchArtist, SearchAlbum, Track } from '../../types';
-import { createLogger } from '../../utils/logger';
-
-const log = createLogger('SubsonicPage');
 
 /** Self-hosted library browser (Subsonic / OpenSubsonic: Navidrome, Gonic,
  * Airsonic…). Artists → albums → tracks; `sub_<id>` tracks resolve through
@@ -15,44 +15,25 @@ const log = createLogger('SubsonicPage');
 export const SubsonicPage: React.FC = () => {
   const { language, playTrack } = usePlayerStatic();
   const isRtl = language === 'ar';
-  const [artists, setArtists] = useState<SearchArtist[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const { user } = useUser();
   const [artist, setArtist] = useState<SearchArtist | null>(null);
-  const [albums, setAlbums] = useState<SearchAlbum[]>([]);
   const [album, setAlbum] = useState<SearchAlbum | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await TauriBackendService.subsonicArtists();
-        if (!cancelled) { setArtists(list); setConnected(list.length > 0 ? true : null); }
-      } catch (e) { if (!cancelled) { log.warn('subsonic artists failed', e); setConnected(false); } }
-      if (!cancelled) setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  const openArtist = async (a: SearchArtist) => {
-    if (!a.id) return;
-    setArtist(a); setAlbum(null); setTracks([]); setBusy(true);
-    try {
-      setAlbums(await TauriBackendService.subsonicArtistAlbums(a.id));
-    } catch (e) { log.warn('subsonic albums failed', e); }
-    setBusy(false);
-  };
-
-  const openAlbum = async (al: SearchAlbum) => {
-    if (!al.id) return;
-    setAlbum(al); setBusy(true);
-    try {
-      setTracks(await TauriBackendService.subsonicAlbumTracks(al.id));
-    } catch (e) { log.warn('subsonic tracks failed', e); }
-    setBusy(false);
-  };
+  // The server can change in settings without an account change. Do not retain
+  // its catalog after leaving the view.
+  const { data: artists = [], isLoading: loading, isError } = useQuery({
+    queryKey: accountQueryKey(user.id, 'subsonic', 'artists'), queryFn: () => TauriBackendService.subsonicArtists(), gcTime: 0,
+  });
+  const { data: albums = [], isLoading: loadingAlbums } = useQuery({
+    queryKey: accountQueryKey(user.id, 'subsonic', 'albums', artist?.id),
+    queryFn: () => TauriBackendService.subsonicArtistAlbums(artist?.id || ''), enabled: !!artist?.id, gcTime: 0,
+  });
+  const { data: tracks = [], isLoading: loadingTracks } = useQuery({
+    queryKey: accountQueryKey(user.id, 'subsonic', 'tracks', album?.id),
+    queryFn: () => TauriBackendService.subsonicAlbumTracks(album?.id || ''), enabled: !!album?.id, gcTime: 0,
+  });
+  const busy = album ? loadingTracks : loadingAlbums;
+  const openArtist = (a: SearchArtist) => { if (a.id) { setArtist(a); setAlbum(null); } };
+  const openAlbum = (al: SearchAlbum) => { if (al.id) setAlbum(al); };
 
   const playAll = (list: Track[], idx: number) => {
     if (list[idx]) playTrack(list[idx], list, idx);
@@ -86,7 +67,7 @@ export const SubsonicPage: React.FC = () => {
             <div key={i} className="aspect-square rounded-xl skeleton" />
           ))}
         </div>
-      ) : connected === false || (artists.length === 0 && !artist) ? (
+      ) : isError || (artists.length === 0 && !artist) ? (
         <div className="ak-frame ak-frame-2xl/6 ak-frame-border border-tint-strong text-sm text-ink-muted">
           {isRtl
             ? 'أدخل بيانات الخادم من الإعدادات ← الحسابات المتصلة ← Subsonic'

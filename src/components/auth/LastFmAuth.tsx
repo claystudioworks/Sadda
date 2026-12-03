@@ -2,6 +2,7 @@ import { Art } from '../common/Art';
 import React, { useRef, useState } from 'react';
 import { useUser } from '../../context/UserContext';
 import { createLogger } from '../../utils/logger';
+import { accountQueryKey, fetchTransientQuery } from '../../services/queryClient';
 import { AuthLayout } from './AuthLayout';
 import { isTauriEnvironment } from '../../utils/tauriBackend';
 import { asBackendError } from '../../utils/backend/errors';
@@ -67,7 +68,8 @@ export const LastFmAuth: React.FC = () => {
     setStatusMessage(`Signed in as ${session.username} — importing profile…`);
     let profile = { username: session.username, realName: session.username, avatar: '', playcount: 0 };
     try {
-      profile = await fetchLfmUserInfo(session.username);
+      profile = await fetchTransientQuery(accountQueryKey(user.id, 'lastfm-auth', 'profile'),
+        () => fetchLfmUserInfo(session.username));
     } catch (e) {
       log.warn('Could not fetch detailed profile, using session info:', e);
     }

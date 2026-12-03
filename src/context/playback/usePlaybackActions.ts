@@ -4,6 +4,8 @@
 import React, { useCallback } from 'react';
 import { Track } from '../../types';
 import { TauriBackendService } from '../../utils/tauriBackend';
+import { getStoredAuthUserId } from '../../utils/playlistStorage';
+import { accountQueryKey, fetchTransientQuery } from '../../services/queryClient';
 import { spotifyNativeControl } from '../../utils/backend/spotify';
 import { sliderToGain } from '../../lib/volumeUtils';
 import { type ActiveStream } from '../../services/audio/playbackFailure';
@@ -131,6 +133,9 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
 
   const startTrackRadio = useCallback(async (track: Track) => {
     const clean = cleanTrackMetadata(track);
+    const account = getStoredAuthUserId() ?? 'local';
+    const scope = accountQueryKey(account, 'track-radio');
+    const isCurrentAccount = () => (getStoredAuthUserId() ?? 'local') === account;
     if (uiBridge.current) {
       uiBridge.current.showToast(
         uiBridge.current.languageRef.current === 'ar' ? `جاري تشغيل راديو "${clean.t}"...` : `Starting radio for "${clean.t}"...`,
@@ -143,7 +148,7 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
       videoId = clean.id.replace('yt_', '');
     } else {
       try {
-        const results = await TauriBackendService.searchYouTubeMusicWeb(`${clean.t} ${clean.a}`);
+        const results = await fetchTransientQuery(scope, () => TauriBackendService.searchYouTubeMusicWeb(`${clean.t} ${clean.a}`));
         if (results && results.length > 0 && results[0].id) {
           videoId = results[0].id.replace('yt_', '');
         }
@@ -152,6 +157,7 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
       }
     }
 
+    if (!isCurrentAccount()) return;
     if (!videoId && clean.id) {
       videoId = clean.id;
     }
@@ -162,7 +168,8 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
     }
 
     try {
-      const radioTracks = await TauriBackendService.fetchTrackRadio(videoId);
+      const radioTracks = await fetchTransientQuery(scope, () => TauriBackendService.fetchTrackRadio(videoId));
+      if (!isCurrentAccount()) return;
       if (radioTracks && radioTracks.length > 0) {
         const fullQueue = [
           clean,
@@ -184,7 +191,7 @@ export function usePlaybackActions(deps: PlaybackActionsDeps): { playTrack: (tra
       }
     } catch (err) {
       log.warn('Error starting track radio', err);
-      playTrack(clean);
+      if (isCurrentAccount()) playTrack(clean);
     }
   }, [playTrack]);
 

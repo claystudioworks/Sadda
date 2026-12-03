@@ -54,6 +54,7 @@ interface Found { hits: LyricsHit[]; instrumental: boolean; }
 
 export interface LyricsStoreOptions {
   providers: LyricsProvider[];
+  readProvider?: (provider: LyricsProvider, query: LyricsQuery, transient: boolean) => Promise<LyricsHit[]>;
   enabledProviders?: string[];
   preferLocal?: boolean;
   lyricsForLocalFiles?: boolean;
@@ -113,6 +114,7 @@ export function defaultEnabledProviders(): string[] {
 
 export class LyricsStore {
   private providers: LyricsProvider[];
+  private readProvider: NonNullable<LyricsStoreOptions['readProvider']>;
   private enabledProviders: string[];
   private preferLocal: boolean;
   private lyricsForLocalFiles: boolean;
@@ -135,6 +137,7 @@ export class LyricsStore {
 
   constructor(options: LyricsStoreOptions) {
     this.providers = options.providers;
+    this.readProvider = options.readProvider ?? ((provider, query) => provider.search(query));
     this.enabledProviders = options.enabledProviders ?? defaultEnabledProviders();
     this.preferLocal = options.preferLocal ?? false;
     this.lyricsForLocalFiles = options.lyricsForLocalFiles ?? true;
@@ -348,7 +351,7 @@ export class LyricsStore {
         const [local] = providers.splice(localIndex, 1);
         let hits: LyricsHit[] = [];
         try {
-          hits = ordered(query, await local.search(query));
+          hits = ordered(query, await this.readProvider(local, query, true));
         } catch {
           hits = [];
         }
@@ -384,7 +387,7 @@ export class LyricsStore {
     const results = await Promise.allSettled(
       providers.map(async (provider) => {
         try {
-          return await provider.search(query);
+          return await this.readProvider(provider, query, isLocalTrack(track));
         } catch {
           return [] as LyricsHit[];
         }
