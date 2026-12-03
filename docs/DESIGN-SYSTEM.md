@@ -398,6 +398,6 @@ selection animation.
 bun run typecheck
 bunx --no-install oxlint src/components/Sidebar.tsx src/main.tsx src/App.tsx src/lib/utils.ts src/lib/animation-config.ts
 bun run build
-bun run check                              # CSS + tsrs + Oxlint + Vitest
+bun run check                              # tsrs + Oxlint + Vitest
 bunx --no-install playwright test ui-tests/a11y.spec.ts  # axe contrast, names, focus rings, targets
 ```

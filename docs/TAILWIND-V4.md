@@ -1,8 +1,7 @@
 # Tailwind CSS v4 — canonical setup (desktop app)
 
-The Sadda desktop app runs **Tailwind v4** (`tailwindcss ^4.3.3`,
-`@tailwindcss/cli`). There is **no `tailwind.config.js`** and no v3 `@tailwind/base`
-pipeline — v4 is the only canonical setup.
+The Sadda desktop app uses **Tailwind v4** through `@tailwindcss/vite`.
+There is no `tailwind.config.js` or separate CSS build step.
 
 ## Source of truth
 
@@ -11,26 +10,17 @@ pipeline — v4 is the only canonical setup.
   `@custom-variant dark` that ties the `dark:` variant to the in-app
   `data-theme="black"` toggle (not the OS setting). Edit this file — never
   edit the built output.
-- **`src/styles.css` is a BUILT artifact** — it is generated from
-  `src/input.css` and must never be edited or committed. It is gitignored
-  (`sadaaa/src/styles.css`).
 
 ## Build
 
-```bash
-bun run build:css     # tailwindcss -i ./src/input.css -o ./src/styles.css --minify
-bun run watch:css     # same, but watch mode (paired with `bun run dev`)
-bun run build         # runs build:css first, then tsrs and Vite
-```
-
-`index.html` loads only the compiled `./styles.css`; dev mode regenerates it
-via `watch:css`. If a Tailwind class stops applying, rebuild `styles.css`
-before anything else.
+`src/index.html` links to `src/input.css`. Vite compiles it on demand during
+`bun run dev`, updates it as sources change, and emits a fingerprinted
+stylesheet in `dist/assets/` during `bun run build`. No generated stylesheet
+is checked into the repository.
 
 ## v4 vs v3 notes
 
-- No `tailwind.config.js` / `postcss.config` needed — the CLI compiles
-  standalone.
+- No `tailwind.config.js` or PostCSS config is needed.
 - `@source` directives replace v3's `content` globs
   (`@source "../node_modules/@pikoloo/darwin-ui"` pulls in the component
   library's classes).

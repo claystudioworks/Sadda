@@ -9,4 +9,4 @@ bun install --frozen-lockfile
 bun run tauri dev
 ```
 
-Run `bun run check` for CSS generation, tsrs type checking, Oxlint, and Vitest. Use `bun run build` to build the frontend.
+Run `bun run check` for tsrs type checking, Oxlint, and Vitest. Use `bun run build` to build the frontend. Vite compiles Tailwind automatically in dev and production.

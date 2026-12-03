@@ -5,11 +5,11 @@
 // never serve stale data, balloon CacheStorage with blobs, or break
 // seeking by caching 206 partial responses (cache.put rejects those with
 // an unhandled rejection).
-const CACHE_NAME = 'sadda-v1';
+const CACHE_NAME = 'sadda-v2';
+// Vite fingerprints the stylesheet; the fetch handler caches it on first load.
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/styles.css',
   '/manifest.json'
 ];
 

@@ -4,7 +4,6 @@ import { createLogger } from './utils/logger';
 
 const log = createLogger('Main');
 import App from './App';
-import './input.css';
 // Tajawal's Arabic subset ships with the app (OFL); Latin keeps the system
 // font. It used to be @imported from Google Fonts, which made first paint wait
 // on the network and was blocked outright by the desktop CSP
