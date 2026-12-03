@@ -14,6 +14,8 @@ const FOCUSABLE =
   '[tabindex]:not([tabindex="-1"])';
 
 function openDialogs(): HTMLElement[] {
+  // Native modal dialogs already manage focus and make other dialogs inert.
+  if (document.querySelector('dialog:modal')) return [];
   return Array.from(
     document.querySelectorAll<HTMLElement>(
       '[role="dialog"][aria-modal="true"], [role="alertdialog"]',

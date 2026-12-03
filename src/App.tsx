@@ -33,11 +33,7 @@ import { motion } from 'framer-motion';
 import { AppleAppIntro } from './components/ui/AppleAppIntro';
 import { SelectionProvider } from './context/SelectionContext';
 import { AppDndProvider } from './components/dnd/DndProvider';
-const AddToPlaylistPalette = React.lazy(() =>
-  import('./components/modals/AddToPlaylistPalette').then((m) => ({
-    default: m.AddToPlaylistPalette,
-  })),
-);
+import { AddToPlaylistPalette } from './components/modals/AddToPlaylistPalette';
 import { AudioCacheService } from './services/audioCache';
 import { DialogFocusTrap } from './hooks/useDialogFocusTrap';
 import { YoutubeBrowserPrompt } from './components/YoutubeBrowserPrompt';
@@ -540,13 +536,11 @@ const ApplicationContent: React.FC = () => {
 
       {/* Add to Playlist Command Palette (Cmd+B) */}
       <ErrorBoundary name="Add to playlist" variant="silent">
-        <React.Suspense fallback={null}>
-          <AddToPlaylistPalette
-            isOpen={isAddToPlaylistPaletteOpen}
-            targetTracks={paletteTargetTracks}
-            onClose={closeAddToPlaylistPalette}
-          />
-        </React.Suspense>
+        <AddToPlaylistPalette
+          isOpen={isAddToPlaylistPaletteOpen}
+          targetTracks={paletteTargetTracks}
+          onClose={closeAddToPlaylistPalette}
+        />
       </ErrorBoundary>
 
       {/* Window Topbar */}

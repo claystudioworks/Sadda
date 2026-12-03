@@ -1,10 +1,6 @@
 import { Art } from '../common/Art';
-import React, { useId, useLayoutEffect, useRef, useMemo } from 'react';
-import {
-  Combobox, ComboboxItem, ComboboxList, Dialog,
-  useComboboxStore, useDialogStore, useStoreState,
-} from '@ariakit/react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useId, useLayoutEffect, useRef, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Track } from '../../types';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { useSelection } from '../../context/SelectionContext';
@@ -33,30 +29,31 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
   const { selectedTracks, clearSelection } = useSelection();
   const { isMac } = usePlatform();
 
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const pressedBackdrop = useRef(false);
   const optionPrefix = useId();
+  const listId = `${optionPrefix}-list`;
   const newPlaylistId = `${optionPrefix}-new`;
-  const dialog = useDialogStore({
-    open: isOpen,
-    setOpen(open) {
-      if (!open) onClose();
-    },
-  });
-  const mounted = useStoreState(dialog, 'mounted');
-  const combobox = useComboboxStore({
-    open: isOpen,
-    defaultActiveId: newPlaylistId,
-    includesBaseElement: false,
-    focusLoop: true,
-    resetValueOnHide: true,
-  });
-  const query = useStoreState(combobox, 'value');
-  const activeId = useStoreState(combobox, 'activeId');
+  const [query, setQuery] = useState('');
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
 
-  // Keep New playlist as the first action after the results change.
   useLayoutEffect(() => {
-    if (isOpen) combobox.setActiveId(newPlaylistId);
-  }, [combobox, isOpen, newPlaylistId, query]);
+    if (!isOpen) {
+      setQuery('');
+      setActivePlaylistId(null);
+      pressedBackdrop.current = false;
+      return;
+    }
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    // Native modal behavior makes the background inert and restores prior focus on close.
+    dialog.showModal();
+    inputRef.current?.focus({ preventScroll: true });
+    return () => dialog.close();
+  }, [isOpen]);
 
   const isAr = language === 'ar';
 
@@ -80,6 +77,19 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
     });
   }, [playlists, query]);
 
+  const activeIndex = filteredPlaylists.findIndex((playlist) => playlist.id === activePlaylistId) + 1;
+  const activeId = activeIndex === 0
+    ? newPlaylistId
+    : `${optionPrefix}-playlist-${filteredPlaylists[activeIndex - 1].id}`;
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const activeOption = document.getElementById(activeId);
+    if (activeOption && listRef.current?.contains(activeOption)) {
+      activeOption.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeId, isOpen]);
+
   // Handle Add to Existing Playlist
   const handleAddToPlaylist = (playlistId: string) => {
     if (effectiveTracks.length === 0) return;
@@ -95,42 +105,80 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
     openCreatePlaylistModal({ initialTracks: effectiveTracks });
   };
 
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const count = filteredPlaylists.length + 1;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = (activeIndex + step + count) % count;
+      setActivePlaylistId(next === 0 ? null : filteredPlaylists[next - 1].id);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (activeIndex === 0) handleCreateNewPlaylist();
+      else handleAddToPlaylist(filteredPlaylists[activeIndex - 1].id);
+    }
+  };
+
   const previewTrack = effectiveTracks[0];
 
   return (
-    <AnimatePresence>
-      {mounted && (
-        <Dialog
-          store={dialog}
-          alwaysVisible
-          initialFocus={inputRef}
-          aria-label={isAr ? 'إضافة إلى قائمة تشغيل' : 'Add to playlist'}
-          backdrop={
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={dialogBackdropTransition}
-              className="fixed inset-0 z-modal bg-black/75 backdrop-blur-md"
-            />
-          }
-          render={
-            <motion.div
-              initial={dialogPanel.initial}
-              animate={dialogPanel.animate}
-              exit={dialogPanel.exit}
-              transition={dialogPanel.transition}
-            />
-          }
-          className="fixed inset-0 m-auto h-fit w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl shadow-overlay flex flex-col max-h-[82vh] z-modal bg-surface text-ink backdrop-blur-[30px]"
+    <dialog
+      ref={dialogRef}
+      aria-label={isAr ? 'إضافة إلى قائمة تشغيل' : 'Add to playlist'}
+      className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none items-center justify-center overflow-hidden bg-transparent p-0 text-ink open:flex backdrop:bg-transparent"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(event) => {
+        // Let the browser cancel the dialog without clearing the app's selection.
+        if (event.key === 'Escape') event.stopPropagation();
+      }}
+      onPointerDownCapture={(event) => {
+        pressedBackdrop.current = event.target === backdropRef.current && event.button === 0;
+      }}
+    >
+      {isOpen && (
+        <motion.div
+          ref={backdropRef}
+          aria-hidden="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={dialogBackdropTransition}
+          className="absolute inset-0 bg-black/75 backdrop-blur-md"
+          onClick={() => {
+            if (pressedBackdrop.current) onClose();
+          }}
+        />
+      )}
+      {isOpen && (
+        <motion.div
+          initial={dialogPanel.initial}
+          animate={dialogPanel.animate}
+          transition={dialogPanel.transition}
+          className="relative h-fit w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl shadow-overlay flex flex-col max-h-[82vh] bg-surface text-ink backdrop-blur-[30px]"
         >
           {/* Header / Search Input */}
           <div className="p-4 border-b flex items-center gap-3 border-line">
             <SFSymbol name="magnifyingglass" className="w-5 h-5 text-ink-faint shrink-0" />
-            <Combobox
-              store={combobox}
+            <input
               ref={inputRef}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-activedescendant={activeId}
               aria-label={isAr ? 'البحث عن قائمة تشغيل' : 'Search playlists'}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActivePlaylistId(null);
+                if (listRef.current) listRef.current.scrollTop = 0;
+              }}
+              onKeyDown={handleSearchKeyDown}
               autoComplete="off"
               placeholder={isAr ? 'البحث عن قائمة تشغيل...' : 'Add to playlist... (type to search)'}
               className="w-full bg-transparent text-sm font-medium outline-none text-ink placeholder-ink-faint"
@@ -166,14 +214,22 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
           </div>
 
           {/* Playlists List & Actions */}
-          <ComboboxList
-            store={combobox}
-            alwaysVisible
+          <div
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            onMouseDown={(event) => {
+              // Clicking an option shouldn't move DOM focus out of the combobox.
+              if (event.button === 0 && (event.target as Element).closest('[role="option"]')) {
+                event.preventDefault();
+              }
+            }}
             aria-label={isAr ? 'قوائم التشغيل' : 'Playlists'}
             className="overflow-y-auto p-2 space-y-1 max-h-72 scrollbar-thin"
           >
             {/* Option 0: Create New Playlist */}
-            <ComboboxItem
+            <div
+              role="option"
               id={newPlaylistId}
               aria-selected={activeId === newPlaylistId}
               onClick={handleCreateNewPlaylist}
@@ -206,7 +262,7 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
                 name="chevron.right"
                 className={`w-3.5 h-3.5 shrink-0 ms-2 ${activeId === newPlaylistId ? 'text-white' : 'text-primary'}`}
               />
-            </ComboboxItem>
+            </div>
 
             {/* Playlists Items */}
             {filteredPlaylists.map((pl) => {
@@ -216,7 +272,8 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
               const trackCount = pl.customTracks?.length || pl.tracks?.length || 0;
 
               return (
-                <ComboboxItem
+                <div
+                  role="option"
                   key={pl.id}
                   id={itemId}
                   aria-selected={isHighlighted}
@@ -250,12 +307,12 @@ export const AddToPlaylistPalette: React.FC<AddToPlaylistPaletteProps> = ({
                     name="plus.circle"
                     className={`w-4 h-4 shrink-0 ms-2 ${isHighlighted ? 'text-white' : 'text-ink-faint'}`}
                   />
-                </ComboboxItem>
+                </div>
               );
             })}
-          </ComboboxList>
-        </Dialog>
+          </div>
+        </motion.div>
       )}
-    </AnimatePresence>
+    </dialog>
   );
 };
