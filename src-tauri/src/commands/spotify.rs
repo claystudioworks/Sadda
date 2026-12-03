@@ -265,6 +265,68 @@ pub async fn spotify_sonora_search(
 }
 
 #[tauri::command]
+pub async fn search_connected_spotify_catalog(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    kind: String,
+) -> Result<serde_json::Value, AppError> {
+    if kind != "album" && kind != "track" && kind != "artist" {
+        return Err(AppError::Upstream("Unsupported search type".into()));
+    }
+    let token = state.db.get_setting("spotify_oauth_token")
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| AppError::Auth("Connect Spotify to use its catalog filters".into()))?;
+    let payload: serde_json::Value = HTTP_CLIENT
+        .get("https://api.spotify.com/v1/search")
+        .bearer_auth(token)
+        .query(&[("q", query.as_str()), ("type", kind.as_str()), ("limit", "10")])
+        .send().await.map_err(|error| AppError::Upstream(error.to_string()))?
+        .error_for_status().map_err(|error| AppError::Upstream(error.to_string()))?
+        .json().await.map_err(|error| AppError::Upstream(error.to_string()))?;
+    let rows = payload.pointer(&format!("/{kind}s/items")).and_then(|items| items.as_array())
+        .ok_or_else(|| AppError::Upstream("Spotify returned no search page".into()))?;
+    let results: Vec<_> = rows.iter().filter_map(|item| Some(serde_json::json!({
+        "id": item.get("id")?.as_str()?,
+        "name": item.get("name")?.as_str()?,
+        "artist": item.pointer("/artists/0/name").and_then(|value| value.as_str()),
+        "album": item.pointer("/album/name").and_then(|value| value.as_str()),
+        "coverUrl": item.pointer("/album/images/0/url").or_else(|| item.pointer("/images/0/url")).and_then(|value| value.as_str()),
+        "explicit": item.get("explicit").and_then(|value| value.as_bool()).unwrap_or(false)
+    }))).collect();
+    Ok(serde_json::json!(results))
+}
+
+#[tauri::command]
+pub async fn search_connected_spotify_playlists(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    offset: u32,
+) -> Result<serde_json::Value, AppError> {
+    let token = state.db.get_setting("spotify_oauth_token")
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| AppError::Auth("Connect Spotify to search its playlists".into()))?;
+    let payload: serde_json::Value = HTTP_CLIENT
+        .get("https://api.spotify.com/v1/search")
+        .bearer_auth(token)
+        .query(&[("q", query.as_str()), ("type", "playlist"), ("limit", "10"), ("offset", &offset.to_string())])
+        .send().await.map_err(|error| AppError::Upstream(error.to_string()))?
+        .error_for_status().map_err(|error| AppError::Upstream(error.to_string()))?
+        .json().await.map_err(|error| AppError::Upstream(error.to_string()))?;
+    let items = payload.pointer("/playlists/items").and_then(|items| items.as_array())
+        .ok_or_else(|| AppError::Upstream("Spotify returned no playlist page".into()))?;
+    let rows: Vec<_> = items.iter().filter_map(|item| Some(serde_json::json!({
+        "id": item.get("id")?.as_str()?,
+        "title": item.get("name")?.as_str()?,
+        "coverUrl": item.pointer("/images/0/url").and_then(|value| value.as_str()),
+        "creator": item.pointer("/owner/display_name").and_then(|value| value.as_str())
+    }))).collect();
+    Ok(serde_json::json!({
+        "items": rows,
+        "nextOffset": payload.pointer("/playlists/next").and_then(|value| value.as_str()).map(|_| offset + 10)
+    }))
+}
+
+#[tauri::command]
 pub async fn spotify_sonora_home(
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::spotify_sonora::home::HomeFeed, AppError> {

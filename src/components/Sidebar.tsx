@@ -330,6 +330,7 @@ export const Sidebar: React.FC = () => {
       list.push({ label: isRtl ? 'الفنانون' : 'Artists', icon: IconArtists, onClick: go('favorite-artists'), kind: 'nav' });
     if (isPageVisible('songs'))
       list.push({ label: isRtl ? 'الأغاني' : 'Songs', icon: IconSongs, onClick: go('songs', 'songs'), kind: 'nav' });
+    list.push({ label: isRtl ? '\u062a\u0635\u0641\u062d' : 'Browse', icon: IconGenres, onClick: go('browse'), kind: 'nav' });
     if (isPageVisible('genres'))
       list.push({ label: isRtl ? 'الأنواع' : 'Genres', icon: IconGenres, onClick: go('genres'), kind: 'nav' });
     if (showSubsonic)
@@ -510,6 +511,7 @@ export const Sidebar: React.FC = () => {
         return isRtl && pl.titleAr ? pl.titleAr : pl.title;
       }
     }
+    if (currentView.startsWith('browse')) return isRtl ? '\u062a\u0635\u0641\u062d' : 'Browse';
     switch (currentView) {
       case 'search':
         return isRtl ? 'بحث' : 'Search';

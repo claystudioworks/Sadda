@@ -268,6 +268,8 @@ export type NavView =
   | 'album'
   | 'new'
   | 'songs'
+  | 'browse' | 'browse-spotify' | 'browse-upcoming' | 'browse-events'
+  | `browse-genre:${string}` | `browse-spotify:${string}`
   | 'genres'
   | 'subsonic'
   | 'sada-picks'

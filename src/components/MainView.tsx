@@ -60,6 +60,7 @@ function useViewComponents(nonce: number) {
     AlbumPage: React.lazy(() => import('./views/AlbumPage').then((m) => ({ default: m.AlbumPage }))),
     NewReleasesPage: React.lazy(() => import('./views/NewReleasesPage').then((m) => ({ default: m.NewReleasesPage }))),
     SongsPage: React.lazy(() => import('./views/SongsPage').then((m) => ({ default: m.SongsPage }))),
+    BrowsePage: React.lazy(() => import('./views/BrowsePage').then(m => ({ default: m.BrowsePage }))),
     GenresPage: React.lazy(() => import('./views/GenresPage').then((m) => ({ default: m.GenresPage }))),
     SubsonicPage: React.lazy(() => import('./views/SubsonicPage').then((m) => ({ default: m.SubsonicPage }))),
     PodcastsPage: React.lazy(() => import('./views/PodcastsPage').then((m) => ({ default: m.PodcastsPage }))),
@@ -220,7 +221,7 @@ export const MainView: React.FC = () => {
   const {
     ProfilePage, SettingsPage, StationsPage, FavoriteArtistsPage, ArtistPage,
     AlbumPage, NewReleasesPage, SongsPage,
-    GenresPage, SubsonicPage, PodcastsPage, TrackSinglePage,
+    BrowsePage, GenresPage, SubsonicPage, PodcastsPage, TrackSinglePage,
     SaddaPicksPage, SearchView, PlaylistDetailView, LibraryView,
   } = useViewComponents(viewRetryNonce);
   // No silent fallback: a playlist view with a null/deleted id must show an
@@ -675,7 +676,8 @@ export const MainView: React.FC = () => {
           {/* ============================================================
           14b. GENRES BROWSE PAGE VIEW (moods & genres, country-aware)
          ============================================================ */}
-          {currentView === 'genres' && <GenresPage />}
+          {currentView.startsWith('browse') && !currentView.startsWith('browse-genre:') && <BrowsePage />}
+          {(currentView === 'genres' || currentView.startsWith('browse-genre:')) && <GenresPage />}
 
           {/* ============================================================
           14c. SUBSONIC SELF-HOSTED LIBRARY VIEW

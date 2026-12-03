@@ -44,7 +44,7 @@ export const ArtistPage: React.FC = () => {
 
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [discogTab, setDiscogTab] = useState<'popular' | 'all' | 'albums' | 'singles' | 'eps'>('popular');
-  const [showAllDiscog, setShowAllDiscog] = useState(false);
+  const [discographyLimit, setDiscographyLimit] = useState(12);
   const [showAllSimilar, setShowAllSimilar] = useState(false);
   const [showAllAppearsOn, setShowAllAppearsOn] = useState(false);
   const [scTab, setScTab] = useState<'popular' | 'tracks' | 'likes' | 'reposts' | 'playlists'>('popular');
@@ -141,7 +141,7 @@ export const ArtistPage: React.FC = () => {
 
   // Reset tab views on artist change
   useEffect(() => {
-    setShowAllDiscog(false);
+    setDiscographyLimit(12);
     setShowAllSimilar(false);
     setShowAllAppearsOn(false);
   }, [artistName]);
@@ -264,9 +264,8 @@ export const ArtistPage: React.FC = () => {
     return chips;
   })();
 
-  const displayedReleases = showAllDiscog
-    ? currentDiscogReleases
-    : currentDiscogReleases.slice(0, 12);
+  const displayedReleases = currentDiscogReleases.slice(0, discographyLimit);
+  const showAllDiscog = discographyLimit >= currentDiscogReleases.length;
 
   if (isLoading || (!artistData && (artistName || artistId))) {
     return (
@@ -720,7 +719,7 @@ export const ArtistPage: React.FC = () => {
                     key={tab.id}
                     onClick={() => {
                       setDiscogTab(tab.id);
-                      setShowAllDiscog(false);
+                      setDiscographyLimit(12);
                     }}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                       discogTab === tab.id
@@ -785,7 +784,7 @@ export const ArtistPage: React.FC = () => {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setShowAllDiscog((prev) => !prev)}
+                  onClick={() => setDiscographyLimit(limit => showAllDiscog ? 12 : limit + 12)}
                   className="rounded-full px-6 py-2 text-xs font-semibold"
                   leftIcon={
                     <SFSymbol
@@ -797,7 +796,7 @@ export const ArtistPage: React.FC = () => {
                   <span>
                     {showAllDiscog
                       ? (language === 'ar' ? 'عرض أقل' : 'Show less')
-                      : (language === 'ar' ? 'عرض الكل' : 'Show all')}
+                      : (language === 'ar' ? 'عرض الكل' : 'Show more')}
                   </span>
                 </Button>
               </div>

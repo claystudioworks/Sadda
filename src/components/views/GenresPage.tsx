@@ -1,3 +1,4 @@
+import { YouTubeService } from '../../services/youtubeService';
 import React, { useEffect, useState } from 'react';
 import { usePlayerStatic } from '../../context/PlayerContext';
 import { TauriBackendService } from '../../utils/tauriBackend';
@@ -20,11 +21,11 @@ interface GenreSection { title: string; items: GenreSectionItem[] }
  * country-aware via the InnerTube region and cached 30 min per territory —
  * the Sonora `genres.rs` home/genres pattern ported in the sonora-port. */
 export const GenresPage: React.FC = () => {
-  const { language, playTrack, inspectArtist, openAlbumPage } = usePlayerStatic();
+  const { language, playTrack, inspectArtist, openAlbumPage, currentView, setCurrentView, openMix } = usePlayerStatic();
   const isRtl = language === 'ar';
   const [genres, setGenres] = useState<GenreItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<GenreItem | null>(null);
+  const selected = genres.find(genre => currentView === `browse-genre:${encodeURIComponent(genre.id)}`) ?? null;
   const [sections, setSections] = useState<GenreSection[]>([]);
   const [sectionsLoading, setSectionsLoading] = useState(false);
 
@@ -40,16 +41,19 @@ export const GenresPage: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
-  const openGenre = async (g: GenreItem) => {
-    setSelected(g);
-    setSections([]);
+  useEffect(() => {
+    if (!selected) return;
+    let active = true;
     setSectionsLoading(true);
-    try {
-      const secs = await TauriBackendService.fetchYTMusicGenrePage(g.id);
-      if (secs) setSections(secs);
-    } catch (e) { log.warn('fetch genre page failed', e); }
-    setSectionsLoading(false);
-  };
+    TauriBackendService.fetchYTMusicGenrePage(selected.id).then(result => {
+      if (active) setSections(result ?? []);
+    }).catch(error => log.warn('fetch genre page failed', error)).finally(() => {
+      if (active) setSectionsLoading(false);
+    });
+    return () => { active = false; };
+  }, [selected]);
+
+  const openGenre = (genre: GenreItem) => setCurrentView(`browse-genre:${encodeURIComponent(genre.id)}`);
 
   const playItem = (it: GenreSectionItem, siblings: GenreSectionItem[]) => {
     const toTrack = (x: GenreSectionItem): Track => ({
@@ -66,7 +70,12 @@ export const GenresPage: React.FC = () => {
   const openItem = (it: GenreSectionItem) => {
     try {
       if (it.kind === 'artist') inspectArtist(it.name || it.artist);
-      else if (it.kind === 'album' || it.kind === 'playlist') openAlbumPage(it.id);
+      else if (it.kind === 'album') openAlbumPage({ id: it.id, album: it.name, artist: it.artist });
+      else if (it.kind === 'playlist' && /^[\w-]+$/.test(it.id)) {
+        void YouTubeService.resolveYouTubeLink('https://music.youtube.com/playlist?list=' + it.id).then(result => {
+          if (result?.tracks.length) openMix({ id: it.id, title: result.title || it.name, artistSeed: 'YouTube Music', description: result.description ?? '', coverUrl: result.artwork_url, bgGradient: '', tracks: result.tracks });
+        });
+      }
     } catch { /* display-only fallback */ }
   };
 
@@ -79,7 +88,7 @@ export const GenresPage: React.FC = () => {
           </h1>
         </div>
         {selected && (
-          <button onClick={() => { setSelected(null); setSections([]); }} className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer">
+          <button onClick={() => { setCurrentView('genres'); }} className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer">
             {isRtl ? '← كل الأنواع' : '← All genres'}
           </button>
         )}

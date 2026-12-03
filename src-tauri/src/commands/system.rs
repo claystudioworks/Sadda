@@ -3,6 +3,24 @@
 //! Moved out of lib.rs unchanged: pure move, no behaviour change.
 
 use crate::*;
+use tauri_plugin_dialog::DialogExt;
+
+#[tauri::command]
+pub async fn choose_ytdlp_location(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<String>, AppError> {
+    let mut picker = app.dialog().file().set_title("Choose yt-dlp location");
+    if cfg!(windows) {
+        picker = picker.add_filter("Windows executables", &["exe"]);
+    }
+    let Some(selection) = picker.blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = selection.into_path().map_err(|_| AppError::Unsupported("Choose a local executable.".into()))?;
+    YtDlpStreamExtractor::configure_binary(&state.app_dir, &path).await
+        .map(Some).map_err(AppError::Unsupported)
+}
 
 /// Audio extensions handled when the OS opens files with Sadda (double-click
 /// / Open With) — mirrors the local-scanner formats. Sonora equivalent:

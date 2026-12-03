@@ -1,5 +1,6 @@
 import React from 'react';
 import { Button } from '@pikoloo/darwin-ui';
+import { invoke } from '@tauri-apps/api/core';
 import { FrameModal as Modal } from './ui/FrameModal';
 
 export type YoutubeBrowserChoice = { browser: string; remember: boolean };
@@ -19,7 +20,10 @@ export const YoutubeBrowserPrompt: React.FC = () => {
   const [open, setOpen] = React.useState(false);
   const [browser, setBrowser] = React.useState('chrome');
   const [remember, setRemember] = React.useState(false);
+  const [choosingBinary, setChoosingBinary] = React.useState(false);
+  const [binaryStatus, setBinaryStatus] = React.useState('');
   const isMac = typeof navigator !== 'undefined' && /Macintosh|Mac OS X/i.test(navigator.userAgent);
+  const isWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
   React.useEffect(() => {
     const show = () => setOpen(true);
@@ -32,6 +36,18 @@ export const YoutubeBrowserPrompt: React.FC = () => {
     const current = pending;
     pending = null;
     current?.resolve(choice);
+  };
+
+  const chooseBinary = async () => {
+    setChoosingBinary(true);
+    try {
+      const version = await invoke<string | null>('choose_ytdlp_location');
+      if (version) setBinaryStatus(`Selected yt-dlp ${version}. It will be used on retry.`);
+    } catch {
+      setBinaryStatus('Could not use that executable. Choose a working yt-dlp binary.');
+    } finally {
+      setChoosingBinary(false);
+    }
   };
 
   return (
@@ -57,9 +73,15 @@ export const YoutubeBrowserPrompt: React.FC = () => {
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
           Remember this browser (stores the choice only)
         </label>
+        <div className="space-y-1">
+          <button type="button" className="text-sm text-link underline underline-offset-2 disabled:opacity-50" disabled={choosingBinary} onClick={() => void chooseBinary()}>
+            {isWindows ? 'Choose yt-dlp.exe location' : 'Choose yt-dlp location'}
+          </button>
+          {binaryStatus && <p className="text-xs text-ink-muted" role="status">{binaryStatus}</p>}
+        </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => finish(null)}>Cancel</Button>
-          <Button onClick={() => finish({ browser, remember })}>Retry with browser</Button>
+          <Button disabled={choosingBinary} onClick={() => finish({ browser, remember })}>Retry with browser</Button>
         </div>
       </div>
     </Modal>

@@ -70,6 +70,25 @@ function readSheets(): Record<string, Found> {
   }
 }
 
+export function cachedLyricMatches(fragment: string): Set<string> {
+  const normalize = (text: string) => text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim();
+  const needle = normalize(fragment);
+  const matches = new Set<string>();
+  if (!needle) return matches;
+  for (const sheet of Object.values(readSheets() ?? {})) {
+    for (const hit of sheet?.hits ?? []) {
+      if (hit.instrumental || !hit.lyrics || !hit.title || !hit.artist) continue;
+      const text = hit.lyrics.kind === 'plain' ? hit.lyrics.text : hit.lyrics.lines.map(line => line.text).join(' ');
+      if (normalize(text).includes(needle)) matches.add(lyricTrackKey(hit.title, hit.artist));
+    }
+  }
+  return matches;
+}
+
+export function lyricTrackKey(title: string, artist: string): string {
+  return JSON.stringify([title.trim().toLocaleLowerCase(), artist.trim().toLocaleLowerCase()]);
+}
+
 function writeSheets(all: Record<string, Found>): void {
   try {
     localStorage.setItem(SHEETS_KEY, JSON.stringify(all));

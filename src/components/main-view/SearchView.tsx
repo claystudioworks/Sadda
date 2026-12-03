@@ -1,3 +1,7 @@
+import { SpotifyFilteredSearch } from './SpotifyFilteredSearch';
+import { matchesCatalogFilters, parseCatalogQuery } from '../../utils/catalogSearchQuery';
+import { cachedLyricMatches, lyricTrackKey } from '../../services/lyrics/store';
+import { PlaylistSearch } from './PlaylistSearch';
 import { parseSpotifyBrowseLink } from '../../utils/spotifyBrowse';
 import { isTauriEnvironment } from '../../utils/tauriBackend';
 import { SpotifyPlaylistLink, SpotifyProfilePanel } from './SpotifyBrowse';
@@ -38,7 +42,7 @@ interface SearchViewProps {
 }
 
 export const SearchView: React.FC<SearchViewProps> = ({ setAddingTrack }) => {
-  const { currentView, playTrack, searchQuery, setSearchQuery, searchResults, searchArtists, searchAlbums, searchPlaylist, sectionedSearch, didYouMean, searchError, retrySearch, openSharedPlaylist, isSearching, recentlyPlayed, openContextMenu, language, t } = usePlayerStatic();
+  const { currentView, playTrack, playlists, likedTracks, openAlbumPage, searchQuery, setSearchQuery, searchResults, searchArtists, searchAlbums, searchPlaylist, sectionedSearch, didYouMean, searchError, retrySearch, openSharedPlaylist, isSearching, recentlyPlayed, openContextMenu, language, t } = usePlayerStatic();
   const { isSelected: checkIsSelected } = useSelection();
   const { logTrackRowClick, logInspectArtist, logInspectAlbum, handleTrackDragStart, handleAlbumDragStart, isPlayingTrack } = useMainViewActions();
 type SearchArtistResult = { name: string; image: string; listeners?: string; id?: string };
@@ -47,7 +51,7 @@ type MixedSearchResult =
   | { type: 'artist'; item: SearchArtistResult; index: number }
   | { type: 'album'; item: CatalogAlbumItem; index: number }
   | { type: 'playlist'; item: SharedPlaylistResult; index: number };
-  const [searchTab, setSearchTab] = useState<'all' | 'tracks' | 'artists' | 'albums'>('all');
+  const [searchTab, setSearchTab] = useState<'all' | 'tracks' | 'artists' | 'albums' | 'playlists' | 'lyrics'>('all');
   const searchTabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   const [searchIndicatorStyle, setSearchIndicatorStyle] = useState<{ left: number; width: number }>({ left: 0, width: 0 });
   const [isSearchMounted, setIsSearchMounted] = useState(false);
@@ -182,6 +186,15 @@ type MixedSearchResult =
     }
   }, [searchTab, currentView, searchQuery, language]);
 
+  const catalogQuery = parseCatalogQuery(searchQuery);
+  const lyricNeedle = searchQuery.trim().toLocaleLowerCase();
+  const cachedMatches = useMemo(() => searchTab === 'lyrics' && lyricNeedle ? cachedLyricMatches(lyricNeedle) : null, [searchTab, lyricNeedle]);
+  const lyricMatches = searchTab === 'lyrics' && lyricNeedle ? [...new Map(
+    [...recentlyPlayed, ...likedTracks, ...playlists.flatMap(playlist => playlist.customTracks ?? [])]
+      .filter(track => cachedMatches?.has(lyricTrackKey(track.t, track.a)) ||
+        (track.lyrics ?? track.syncedLyrics?.map(line => line.text).join(' ') ?? '').toLocaleLowerCase().includes(lyricNeedle))
+      .map(track => [track.id ?? track.t + ' / ' + track.a, track]),
+  ).values()] : [];
   const spotifyTarget = isTauriEnvironment() ? parseSpotifyBrowseLink(searchQuery) : null;
   if (spotifyTarget) {
     return spotifyTarget.kind === 'user'
@@ -247,7 +260,33 @@ type MixedSearchResult =
                 >
                   Albums <span className="font-numeral">{searchQuery.trim() ? `(${searchAlbums.length})` : ''}</span>
                 </button>
+                <button type="button" onClick={() => setSearchTab('playlists')} className={`pb-3 text-sm whitespace-nowrap ${searchTab === 'playlists' ? 'font-semibold text-ink' : 'text-ink-muted'}`}>{language === 'ar' ? '\u0642\u0648\u0627\u0626\u0645 \u0627\u0644\u062a\u0634\u063a\u064a\u0644' : 'Playlists'}</button>
               </div>
+
+              <button type="button" aria-pressed={searchTab === 'lyrics'} className="text-sm text-link" onClick={() => setSearchTab(searchTab === 'lyrics' ? 'all' : 'lyrics')}>{language === 'ar' ? 'الكلمات' : 'Lyrics'}</button>
+              <p className="text-xs text-ink-muted">{language === 'ar' ? 'فلاتر البحث المتاحة' : 'Search filters'} <bdi dir="ltr">artist:, album:, track:, genre:, year:, label:, tag:new</bdi></p>
+              {searchTab === 'lyrics' && (
+                <section className="space-y-2">
+                  <p className="text-sm text-ink-muted">{language === 'ar' ? 'ابحث في كلمات الأغاني المتاحة في مكتبتك أو سجل الاستماع.' : 'Search lyrics already available in your library or listening history.'}</p>
+                  {lyricNeedle && !lyricMatches.length && <p className="text-sm">{language === 'ar' ? 'لا توجد كلمات مطابقة.' : 'No matching lyrics.'}</p>}
+                  {lyricMatches.map(track => <button key={track.id ?? track.t + track.a} className="block rounded-control bg-surface-hover px-3 py-2 text-start" onClick={() => playTrack(track, lyricMatches)}>{track.t} ? {track.a}</button>)}
+                </section>
+              )}
+              {searchTab !== 'lyrics' && (catalogQuery.filters.length > 0 || catalogQuery.invalid) && (
+                <section className="space-y-2">
+                  {catalogQuery.invalid ? <p role="status">{language === 'ar' ? 'تحقّق من فلاتر البحث وحاول مجددًا.' : 'Check the search filters and try again.'}</p> : <>
+                    <SpotifyFilteredSearch key={searchQuery} query={searchQuery.trim()} filters={catalogQuery.filters} />
+                    <p className="text-xs text-ink-muted">{language === 'ar' ? 'قد لا تتوفر بيانات كافية لتصفية بعض نتائج الكتالوج.' : 'Some catalogs provide limited metadata for filters.'}</p>
+                    {searchResults.filter(track => matchesCatalogFilters(catalogQuery.filters, {track:track.t, artist:track.a, album:track.album})).map(track =>
+                      <button key={track.id ?? track.t + track.a} className="block rounded-control bg-surface-hover px-3 py-2 text-start" onClick={() => playTrack(track)}>{track.t} ? {track.a}</button>)}
+                    {searchAlbums.filter(album => matchesCatalogFilters(catalogQuery.filters, {album:album.name, artist:album.artist, year:album.releaseDate, releasedAt:(album.releaseDate?.length ?? 0) > 4 ? album.releaseDate : undefined})).map(album =>
+                      <button key={album.id ?? album.name + album.artist} className="block rounded-control bg-surface-hover px-3 py-2 text-start" onClick={() => openAlbumPage({id:album.id, album:album.name, artist:album.artist})}>{album.name} ? {album.artist}</button>)}
+                  </>}
+                </section>
+              )}
+              {!catalogQuery.filters.length && !catalogQuery.invalid && searchQuery.trim() && (searchTab === 'all' || searchTab === 'playlists') && (
+                <PlaylistSearch key={searchQuery} query={searchQuery.trim()} compact={searchTab === 'all'} />
+              )}
 
               {/* IDLE / SUGGESTIONS STATE */}
               {!searchQuery.trim() && (
@@ -339,7 +378,7 @@ type MixedSearchResult =
                   )}
 
                   {/* All Results Sectioned View */}
-                  {searchTab === 'all' && (
+                  {!catalogQuery.filters.length && !catalogQuery.invalid && searchTab === 'all' && (
                     <section className="space-y-10">
                       {/* 1. Hero Grid: Top Result Card + Top Songs (Spotify / Apple Music Style) */}
                       {topResult && !isSearching && (
@@ -758,7 +797,7 @@ type MixedSearchResult =
                   )}
 
                   {/* Singles & Tracks */}
-                  {searchTab === 'tracks' && (
+                  {!catalogQuery.filters.length && !catalogQuery.invalid && searchTab === 'tracks' && (
                     <section>
                       <h2 className="text-lg mb-2 font-special text-ink">Singles &amp; Tracks</h2>
                       <div className="overflow-hidden">
@@ -856,7 +895,7 @@ type MixedSearchResult =
                   )}
 
                   {/* Artists */}
-                  {searchTab === 'artists' && searchArtists.length > 0 && (
+                  {!catalogQuery.filters.length && !catalogQuery.invalid && searchTab === 'artists' && searchArtists.length > 0 && (
                     <section>
                       <h2 className="text-lg mb-2 font-special text-ink">Artists</h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
@@ -890,7 +929,7 @@ type MixedSearchResult =
                   )}
 
                   {/* Albums */}
-                  {searchTab === 'albums' && searchAlbums.length > 0 && (
+                  {!catalogQuery.filters.length && !catalogQuery.invalid && searchTab === 'albums' && searchAlbums.length > 0 && (
                     <section>
                       <h2 className="text-lg mb-2 font-special text-ink">Albums</h2>
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">

@@ -16,7 +16,6 @@ required-features = ["standalone"]
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["full"] }
-tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 reqwest = { version = "0.12", default-features = false, features = ["http2", "json", "socks", "rustls-tls", "gzip"] }
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +30,5 @@ chrono = { version = "0.4", features = ["serde"] }
 dotenvy = { version = "0.15", optional = true }
 rand = "0.8"
 base64 = "0.22"
-dashmap = "6"
 arc-swap = "1"
 futures = "0.3.33"

@@ -1,3 +1,5 @@
+import { useUser } from '../../context/UserContext';
+import { LruCache } from '../../lib/lruCache';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { usePlayerStatic } from '../../context/PlayerContext';
@@ -15,7 +17,12 @@ import { loadSpotifyPlaylist } from '../../utils/spotifyBrowse';
 import { Art } from '../common/Art';
 import { SFSymbol } from '../icons/SFSymbol';
 
+const categoryCache = new LruCache<SpotifyHomeSection[]>({ max: 24, ttlMs: 300_000 });
+
 interface SpotifyHomeProps {
+  categoryId?: string;
+  onOpenCategory?: (id: string) => void;
+  onBack?: () => void;
   onAvailable: (available: boolean) => void;
   onInspectArtist: (target: string | Track | ArtistTarget) => void;
 }
@@ -88,8 +95,9 @@ function SpotifyRail({ section, onActivate }: {
   );
 }
 
-export function SpotifyHome({ onAvailable, onInspectArtist }: SpotifyHomeProps) {
+export function SpotifyHome({ onAvailable, onInspectArtist, categoryId, onOpenCategory, onBack }: SpotifyHomeProps) {
   const { openMix } = usePlayerStatic();
+  const { user } = useUser();
   const [feed, setFeed] = useState<SpotifyHomeFeed | null>(null);
   const [page, setPage] = useState<{ title: string; sections: SpotifyHomeSection[] } | null>(null);
   const [retry, setRetry] = useState(0);
@@ -111,6 +119,23 @@ export function SpotifyHome({ onAvailable, onInspectArtist }: SpotifyHomeProps) 
     }
     let cancelled = false;
     setBusy(true);
+    if (categoryId) {
+      const cacheKey = user.id + ':' + categoryId;
+      const cached = categoryCache.get(cacheKey);
+      if (cached) {
+        setPage({ title: 'Spotify', sections: cached });
+        onAvailable(true);
+      }
+      spotifySonoraHomePage(categoryId).then(sections => {
+        if (cancelled) return;
+        categoryCache.set(cacheKey, sections);
+        setPage({ title: 'Spotify', sections });
+        setError(null);
+        onAvailable(true);
+      }).catch(() => { if (!cancelled) setError('Could not refresh Spotify category.'); })
+        .finally(() => { if (!cancelled) setBusy(false); });
+      return () => { cancelled = true; };
+    }
     spotifySonoraHome().then(result => {
       if (cancelled) return;
       setFeed(result);
@@ -122,7 +147,7 @@ export function SpotifyHome({ onAvailable, onInspectArtist }: SpotifyHomeProps) 
       setError('Could not refresh Spotify Home.');
     }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
-  }, [retry, onAvailable]);
+  }, [retry, onAvailable, categoryId, user.id]);
 
   const activate = useCallback(async (item: SpotifyHomeItem) => {
     if (busy) return;
@@ -134,6 +159,7 @@ export function SpotifyHome({ onAvailable, onInspectArtist }: SpotifyHomeProps) 
       return;
     }
     if (item.kind === 'page') {
+      if (onOpenCategory) { onOpenCategory(item.id); return; }
       setBusy(true);
       try {
         const sections = await spotifySonoraHomePage(item.id);
@@ -171,18 +197,21 @@ export function SpotifyHome({ onAvailable, onInspectArtist }: SpotifyHomeProps) 
     } catch {
       if (isCurrent()) setError(`Could not open ${item.title}.`);
     } finally { if (isCurrent()) setBusy(false); }
-  }, [busy, onInspectArtist, openMix]);
+  }, [busy, onInspectArtist, openMix, onOpenCategory]);
 
-  if (!feed) return null;
+  if (!feed && !page) {
+    if (!categoryId && !onOpenCategory) return null;
+    return <div aria-busy={busy}>{error && <button type="button" className="text-sm text-link" onClick={() => setRetry(value => value + 1)}>{error} Try again</button>}</div>;
+  }
   const sections = page?.sections ?? [
-    ...(feed.recent.length > 0 ? [{ title: 'Recently played on Spotify', items: feed.recent }] : []),
-    ...feed.sections,
+    ...((feed?.recent.length ?? 0) > 0 ? [{ title: 'Recently played on Spotify', items: feed?.recent ?? [] }] : []),
+    ...(feed?.sections ?? []),
   ];
   return (
     <div className="space-y-8" aria-busy={busy}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          {page && <button type="button" disabled={busy} onClick={() => setPage(null)} aria-label="Back to Spotify Home"
+          {page && <button type="button" disabled={busy} onClick={() => onBack ? onBack() : setPage(null)} aria-label="Back to Spotify Home"
             className="flex size-7 items-center justify-center rounded-full border border-line bg-surface-hover text-ink">
             <SFSymbol name="chevron.left" className="size-3.5" />
           </button>}

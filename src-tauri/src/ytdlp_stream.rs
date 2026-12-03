@@ -290,6 +290,9 @@ impl YtDlpStreamExtractor {
     /// Only `Some` is cached — a failed provision retries on the next call
     /// (the network may have been down), so a transient failure can heal.
     pub async fn ensure_ytdlp_binary(app_dir: &Path) -> Option<PathBuf> {
+        if let Some(path) = Self::custom_binary(app_dir) {
+            return Some(path);
+        }
         static CACHE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
         if let Some(hit) = CACHE.get().and_then(|o| o.clone()) {
             return Some(hit);
@@ -299,6 +302,28 @@ impl YtDlpStreamExtractor {
             let _ = CACHE.set(found.clone());
         }
         found
+    }
+
+    fn custom_binary(app_dir: &Path) -> Option<PathBuf> {
+        let configured = std::fs::read_to_string(app_dir.join("yt-dlp.custom-path")).ok()?;
+        let path = PathBuf::from(configured);
+        (path.is_absolute() && path.is_file()).then_some(path)
+    }
+
+    pub async fn configure_binary(app_dir: &Path, path: &Path) -> Result<String, String> {
+        let name = path.file_name().and_then(|part| part.to_str()).unwrap_or_default();
+        let name = name.to_ascii_lowercase();
+        if !path.is_absolute() || !path.is_file() || !name.starts_with("yt-dlp")
+            || (cfg!(windows) && !name.ends_with(".exe"))
+        {
+            return Err("Choose a yt-dlp executable.".into());
+        }
+        let version = tokio::time::timeout(Duration::from_secs(8), Self::version(path))
+            .await.ok().flatten().ok_or("Could not run the selected yt-dlp executable.")?;
+        let path = path.to_str().ok_or("The executable path could not be saved.")?;
+        std::fs::write(app_dir.join("yt-dlp.custom-path"), path)
+            .map_err(|error| error.to_string())?;
+        Ok(version)
     }
 
     /// Why the most recent download attempt failed (`None` after a success
@@ -497,6 +522,7 @@ impl YtDlpStreamExtractor {
     pub async fn version(bin: &Path) -> Option<String> {
         let out = no_console_window(Command::new(bin))
             .arg("--version")
+            .kill_on_drop(true)
             .stderr(Stdio::null())
             .output()
             .await
@@ -513,6 +539,9 @@ impl YtDlpStreamExtractor {
     pub async fn background_self_update(app_dir: &Path) {
         const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 3600);
         tokio::time::sleep(Duration::from_secs(6)).await;
+        if Self::custom_binary(app_dir).is_some() {
+            return;
+        }
         let Some(bin) = Self::ensure_ytdlp_binary(app_dir).await else {
             return;
         };
@@ -545,7 +574,7 @@ impl YtDlpStreamExtractor {
             .ok_or_else(|| StreamError::Network("yt-dlp binary unavailable".to_string()))?;
 
         let first = Self::resolve_impl(&bin, url, cookies_from_browser).await;
-        if matches!(first, Err(StreamError::YtdlpOutdated(_))) {
+        if matches!(first, Err(StreamError::YtdlpOutdated(_))) && Self::custom_binary(app_dir).as_ref() != Some(&bin) {
             // YouTube changed its internals; spawn background self-update so user call isn't blocked synchronously
             let bin_buf = bin.clone();
             tokio::spawn(async move {

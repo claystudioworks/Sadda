@@ -20,6 +20,7 @@ export const NAV_VIEWS: readonly NavView[] = [
   'album',
   'new',
   'songs',
+  'browse', 'browse-spotify', 'browse-upcoming', 'browse-events',
   'genres',
   'subsonic',
   'sada-picks',
@@ -31,7 +32,7 @@ const NAV_VIEW_SET: ReadonlySet<string> = new Set(NAV_VIEWS);
 
 /** True when `v` is a known route name. */
 export function isNavView(v: unknown): v is NavView {
-  return typeof v === 'string' && NAV_VIEW_SET.has(v);
+  return typeof v === 'string' && (NAV_VIEW_SET.has(v) || /^browse-(?:genre|spotify):[^\s]+$/.test(v));
 }
 
 /** History-stack entry shape (mirrors NavigationContext). */

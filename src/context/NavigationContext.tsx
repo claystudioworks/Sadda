@@ -1,3 +1,4 @@
+import { parseCatalogQuery } from '../utils/catalogSearchQuery';
 import { pickTrackArtist } from '../utils/trackArtists';
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback, useDeferredValue, startTransition } from 'react';
 import {
@@ -521,7 +522,9 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setSearchError(null);
     // Debounce at 200ms as requested
     const timeout = setTimeout(async () => {
-      const q = deferredSearchQuery.trim();
+      const rawQuery = deferredSearchQuery.trim();
+      const parsed = parseCatalogQuery(rawQuery);
+      const q = parsed.invalid ? '' : parsed.text || parsed.filters.filter(filter => filter.field !== 'tag').map(filter => filter.value).join(' ');
       if (!q) {
         applySearchPayload([], [], []);
         return;
@@ -666,7 +669,15 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // 5. Unified Intent-Based Search Engine (Tauri Rust backend)
       log.time('search.unified');
       try {
-        const unifiedSectioned = await TauriBackendService.searchUnified(q, searchHistoryRef.current);
+        let initialPending = true;
+        if (isTauriEnvironment()) {
+          void TauriBackendService.searchYouTubeMusicWeb(q, 12).then(tracks => {
+            if (!initialPending || !isLatestSearch() || !tracks.length) return;
+            applySearchPayload(tracks, [], []);
+          }).catch(() => { /* The full catalog search can still complete. */ });
+        }
+        const unifiedSectioned = await TauriBackendService.searchUnified(q, searchHistoryRef.current)
+          .finally(() => { initialPending = false; });
 
         if (unifiedSectioned && isLatestSearch()) {
           const sectionedTracks = (unifiedSectioned.tracks || []).map(cleanTrackMetadata);
@@ -681,6 +692,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             name: alb.name,
             artist: alb.artist,
             coverUrl: alb.cover_url || '',
+            releaseDate: alb.release_year,
           }));
 
           searchCacheRef.current.set(cacheKey, {
